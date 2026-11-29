@@ -93,6 +93,12 @@ data class SyncResult(
     val downloaded: List<String>,
     val conflicts: List<SyncConflict>,
     val errors: List<SyncError>,
+    /**
+     * この端末でこのターゲットを初めて同期した（前回の同期の記録が 1 つもなかった）。
+     * このときの競合は、エミュが最初に作った空のセーブ（メモリーカードなど）とのものが多いので、
+     * 「サーバーのセーブを使う」をすすめる
+     */
+    val firstSync: Boolean = false,
 ) {
     val isClean: Boolean get() = conflicts.isEmpty() && errors.isEmpty()
     val hasChanges: Boolean

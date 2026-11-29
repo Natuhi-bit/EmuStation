@@ -14,6 +14,7 @@ import com.emustation.emusync.data.apps.ForegroundTracker
 import com.emustation.emusync.data.toSyncTarget
 import com.emustation.emusync.domain.Presets
 import com.emustation.emusync.domain.play.FolderSignature
+import com.emustation.emusync.domain.play.PlaySessionManager
 import com.emustation.emusync.domain.play.PlayWatcher
 import com.emustation.emusync.domain.play.WatchItem
 import kotlinx.coroutines.CoroutineScope
@@ -67,7 +68,13 @@ class PlayWatchService : Service() {
             startFinish = { t -> SyncWorker.enqueueFinish(this, t) },
             resume = { t -> container.playSessionManager.resumeAfterAutoFinish(t) },
         )
+        var lastRenew = System.currentTimeMillis()
         while (scope.isActive) {
+            // 遊んでいる間は、ロックの期限を延ばす（長く遊んでも、ほかの端末が起動できてしまわないように）
+            if (System.currentTimeMillis() - lastRenew >= PlaySessionManager.RENEW_EVERY_MS) {
+                lastRenew = System.currentTimeMillis()
+                for (p in db.playSessions().observeAll().first()) runCatching { container.playSessionManager.renewLock(p.target) }
+            }
             val s = container.settingsStore.current()
             minutes = s.autoFinishMinutes
             if (!s.autoFinishEnabled || !ForegroundTracker.hasUsageAccess(this)) break

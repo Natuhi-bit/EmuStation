@@ -196,6 +196,7 @@ private fun HomeRouteScreen(app: EmusyncApp, nav: NavController) {
             override fun playForce(target: String) = vm.playForce(target)
             override fun playOffline(target: String) = vm.playOffline(target)
             override fun playIgnoringConflicts(target: String) = vm.playIgnoringConflicts(target)
+            override fun playPreferRemote(target: String) = vm.playPreferRemote(target)
             override fun abortPlay(target: String) = vm.abortPlay(target)
             override fun dismissPlayDialog() = vm.dismissPlayDialog()
             override fun finishPlay(target: String) = vm.finishPlay(target)

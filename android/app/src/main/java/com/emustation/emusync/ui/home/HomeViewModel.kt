@@ -231,6 +231,7 @@ class HomeViewModel(
                 is StartResult.LockedByOther -> play.value = PlayDialog.LockedByOther(target, machine, r.device, r.expiresAt)
                 is StartResult.Unreachable -> play.value = PlayDialog.Unreachable(target, machine, r.message)
                 is StartResult.Conflicts -> play.value = PlayDialog.Conflicts(target, machine, r.result)
+                is StartResult.SyncErrors -> play.value = PlayDialog.SyncErrors(target, machine, r.result)
                 is StartResult.Failed -> play.value = PlayDialog.Error(target, machine, r.message)
             }
             db.targets().get(target)?.let { refreshLocal(it) }
@@ -252,6 +253,28 @@ class HomeViewModel(
     }
 
     /** 競合のダイアログの [無視して起動] */
+    /** 初めての同期の競合で「サーバーのセーブを使う」（手元のファイルは退避）。ロックは取得済み */
+    fun playPreferRemote(target: String) {
+        if (!claim(target)) return
+        viewModelScope.launch {
+            val machine = machineOf(target)
+            val t = db.targets().get(target) ?: run { play.value = null; return@launch }
+            play.value = PlayDialog.Progress(target, machine, PlayStep.SYNCING)
+            when (val r = playManager.startPreferRemote(target)) {
+                is StartResult.Ready -> {
+                    play.value = null
+                    launchEmulator(t, r.session)
+                }
+                is StartResult.Conflicts -> play.value = PlayDialog.Conflicts(target, machine, r.result)
+                is StartResult.SyncErrors -> play.value = PlayDialog.SyncErrors(target, machine, r.result)
+                is StartResult.Failed -> play.value = PlayDialog.Error(target, machine, r.message)
+                is StartResult.LockedByOther -> play.value = PlayDialog.LockedByOther(target, machine, r.device, r.expiresAt)
+                is StartResult.Unreachable -> play.value = PlayDialog.Unreachable(target, machine, r.message)
+            }
+            db.targets().get(target)?.let { refreshLocal(it) }
+        }
+    }
+
     fun playIgnoringConflicts(target: String) {
         if (!claim(target)) return
         viewModelScope.launch {

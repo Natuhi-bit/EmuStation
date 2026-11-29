@@ -54,13 +54,15 @@ class AppController(
     runAndWait: suspend (List<String>, () -> Unit) -> Long = Launcher::runAndWait,
     /** ゲームの情報とカバーをインターネットから調べる（テストでは差し替える） */
     private val metadata: GameMetadata = GameMetadata(File(root, "metadata")),
+    /** 遊んでいる間にロックを延ばす間隔（テストでは短くする） */
+    lockRenewEveryMs: Long = PlayController.RENEW_EVERY_MS,
 ) {
     private val _config = MutableStateFlow(store.load())
     val config: StateFlow<AppConfig> = _config.asStateFlow()
 
     val records = RecordStore(File(root, "records.json"))
     val sync = syncFactory({ _config.value }, records)
-    val play = PlayController({ _config.value }, ::saveGame, sync, runAndWait)
+    val play = PlayController({ _config.value }, ::saveGame, sync, runAndWait, renewEveryMs = lockRenewEveryMs)
 
     private val _server = MutableStateFlow<ServerStatus>(ServerStatus.Checking)
     val server: StateFlow<ServerStatus> = _server.asStateFlow()
@@ -267,6 +269,7 @@ class AppController(
     fun playGame(g: Game, force: Boolean = false) = scope.launch { play.play(g, force); afterPlay() }
     fun playOffline(g: Game) = scope.launch { play.playOffline(g); afterPlay() }
     fun playIgnoringConflicts(g: Game) = scope.launch { play.playIgnoringConflicts(g); afterPlay() }
+    fun playPreferRemote(g: Game) = scope.launch { play.playPreferRemote(g); afterPlay() }
     fun abortPlay(g: Game) = scope.launch { play.abort(g) }
 
     private suspend fun afterPlay() {

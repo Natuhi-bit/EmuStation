@@ -72,3 +72,44 @@ def test_locks(client, core):
     client.delete("/api/locks/psp", headers=b)
     assert client.get("/api/locks", headers=a).json()["locks"] == []
     assert client.post("/api/locks/bad name", json={}, headers=a).status_code == 400
+
+
+def test_gc_removes_blobs_of_trimmed_versions(client, core):
+    """古い版を切り詰めたあとに残る実体を、掃除で消す（KEEP_VERSIONS=3）。使っているもの・新しいものは消さない"""
+    import os
+    h = add_device(core, "win")
+    datas = [f"save-{i}".encode() for i in range(6)]
+    for i, d in enumerate(datas):
+        put(client, h, "psp/S/DATA.BIN", d, i)
+    blobs = {sha(d): core.blob_path(sha(d)) for d in datas}
+    assert all(p.exists() for p in blobs.values())  # 切り詰めても、実体は残っている
+    old = 1_700_000_000
+    for p in blobs.values():
+        os.utime(p, (old, old))
+    # 書かれたばかり（送信中かもしれない）の、どこからも使われていない実体
+    fresh = core.blob_path(core.write_blob(b"just uploaded"))
+
+    r = core.ADMIN.backup.gc()
+    kept = [sha(d) for d in datas[-3:]]  # 残っている 3 版
+    assert r["removed_blobs"] == 3 and r["freed_bytes"] > 0
+    for s, p in blobs.items():
+        assert p.exists() == (s in kept), s
+    assert fresh.exists()
+    # 履歴の版はそのまま取れる
+    hist = client.get("/api/history/psp/S/DATA.BIN", headers=h).json()["versions"]
+    for v in hist:
+        assert client.get("/api/files/psp/S/DATA.BIN", params={"version": v["version"]}, headers=h).status_code == 200
+    # 1 日たつまでは、自動ではもう一度動かない
+    assert not core.ADMIN.backup.gc_due()
+    assert core.ADMIN.backup.gc_due(now=r and (__import__("time").time() + 25 * 3600))
+
+
+def test_reusing_old_blob_refreshes_it_so_gc_keeps_it(client, core):
+    """消えかけの古い実体と同じ内容が送られてきたら、日時を新しくする（登録の前に消されないように）"""
+    import os
+    data = b"same content"
+    p = core.blob_path(core.write_blob(data))
+    os.utime(p, (1_700_000_000, 1_700_000_000))
+    core.write_blob(data)  # 送信で使い回す
+    core.gc_blobs()  # まだ登録されていなくても
+    assert p.exists()

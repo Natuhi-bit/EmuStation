@@ -51,11 +51,25 @@ abstract class PlayScenarioContract {
         val db: AppDatabase = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         val dataDir: File = tmp.newFolder(name, "PSP")
         var down = false
+
+        /** このパス（ターゲットからの相対パス）の受信を失敗させる（通信が途中で切れた） */
+        var failDownload: String? = null
         private var clock = 1_000L
+        private fun remote(): RemoteApi {
+            val base = remoteFor(name)
+            return object : RemoteApi by base {
+                override suspend fun download(path: String, out: java.io.OutputStream, version: Int?) =
+                    if (failDownload != null && path == "$targetName/$failDownload") {
+                        throw com.emustation.emusync.data.api.ApiException.Network(java.io.IOException("connection reset"))
+                    } else {
+                        base.download(path, out, version)
+                    }
+            }
+        }
         val repo = SyncRepository(
             db = db,
             settings = { AppSettings(serverUrl = "https://ubuntu-server/emusync", token = "t") },
-            apiFactory = { if (down) OfflineRemote else remoteFor(name) },
+            apiFactory = { if (down) OfflineRemote else remote() },
             appDir = { File(dataDir.parentFile, "app").path },
             hasStorageAccess = { true },
             resolve = { it.resolve(context) },
@@ -125,6 +139,63 @@ abstract class PlayScenarioContract {
         // B は取得できる
         assertEquals(listOf(data), b.sync().let { (it as SyncOutcome.Done).result.downloaded })
         assertEquals("played on A", b.read(data))
+    }
+
+    @Test
+    fun syncErrorsAtStart_stopLaunch_keepLock_untilRetry() {
+        // B が 2 つのファイルを送った。A は 1 つ目だけ取れて、2 つ目は通信が切れて取れない（新旧が混ざる）
+        val other = "ULJM05800/PARAM.SFO"
+        b.write(data, "B data")
+        b.write(other, "B param")
+        b.sync()
+        a.failDownload = other
+        val r = a.start()
+        assertTrue("$r", r is StartResult.SyncErrors)
+        assertEquals(listOf(other), (r as StartResult.SyncErrors).result.errors.map { it.rel })
+        assertNull(a.session()) // 起動しない
+        assertEquals(deviceName("A"), lockHolder(targetName)) // ロックは持ったまま
+
+        // つながるようになって、もう一度
+        a.failDownload = null
+        assertTrue(a.start() is StartResult.Ready)
+        assertEquals("B param", a.read(other))
+        assertTrue(a.finish() is FinishResult.Done)
+        assertNull(lockHolder(targetName))
+    }
+
+    @Test
+    fun newDevice_blankSaveConflicts_preferRemoteUsesServerSave_andKeepsLocalCopy() {
+        // B で遊んだ本物のセーブがサーバーにある。A（新しい端末）ではエミュが空のセーブを作っていた
+        b.write(data, "real progress")
+        b.sync()
+        a.write(data, "blank")
+        val r = a.start()
+        assertTrue("$r", r is StartResult.Conflicts)
+        assertTrue((r as StartResult.Conflicts).result.firstSync)
+        assertEquals(deviceName("A"), lockHolder(targetName))
+
+        val p = runBlocking { a.manager.startPreferRemote(targetName) }
+        assertTrue("$p", p is StartResult.Ready)
+        assertEquals("real progress", a.read(data))
+        // 手元の空のセーブは backups に退避してある
+        val backups = File(a.dataDir.parentFile, "app/backups/$targetName").walkTopDown().filter { it.isFile }.toList()
+        assertEquals(listOf("blank"), backups.map { it.readText() })
+        assertTrue(a.finish() is FinishResult.Done)
+    }
+
+    @Test
+    fun renewLock_whilePlaying_reportsWhenTakenOver() {
+        assertNull(runBlocking { a.manager.renewLock(targetName) }) // 遊んでいなければ何もしない
+        assertTrue(a.start() is StartResult.Ready)
+        assertNull(runBlocking { a.manager.renewLock(targetName) })
+        assertEquals(deviceName("A"), lockHolder(targetName))
+        // B が奪った
+        assertTrue(b.start(force = true) is StartResult.Ready)
+        assertEquals(deviceName("B"), runBlocking { a.manager.renewLock(targetName) })
+        assertEquals(deviceName("B"), lockHolder(targetName)) // 奪い返さない
+        // つながらないときは何もしない
+        a.down = true
+        assertNull(runBlocking { a.manager.renewLock(targetName) })
     }
 
     // ---------------------------------------------------------------- シナリオ 7

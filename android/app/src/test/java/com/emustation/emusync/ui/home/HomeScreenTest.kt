@@ -48,6 +48,7 @@ class HomeScreenTest {
         override fun playForce(target: String) { calls += "playForce $target" }
         override fun playOffline(target: String) { calls += "playOffline $target" }
         override fun playIgnoringConflicts(target: String) { calls += "playIgnoringConflicts $target" }
+        override fun playPreferRemote(target: String) { calls += "playPreferRemote $target" }
         override fun abortPlay(target: String) { calls += "abortPlay $target" }
         override fun dismissPlayDialog() { calls += "dismissPlayDialog" }
         override fun finishPlay(target: String) { calls += "finishPlay $target" }

@@ -20,14 +20,14 @@ class FakeServerPlayTest : PlayScenarioContract() {
     override fun lockHolder(target: String) = server.lockHolder(target)
 
     @Test
-    fun lockTtlIs12Hours_andOfflineSessionTriesLockBeforePush() {
+    fun lockTtlIs6Hours_andOfflineSessionTriesLockBeforePush() {
         assertTrue(a.start() is StartResult.Ready)
-        assertTrue(server.lockLog.single().endsWith("ttl=43200 force=false"))
+        assertTrue(server.lockLog.single().endsWith("ttl=21600 force=false")) // 6 時間（遊んでいる間は延ばす）
         a.finish()
 
         server.lockLog.clear()
         runBlocking { a.manager.startOffline(targetName) }
         a.finish()
-        assertEquals(listOf("A lock psp ttl=43200 force=false", "A unlock psp"), server.lockLog)
+        assertEquals(listOf("A lock psp ttl=21600 force=false", "A unlock psp"), server.lockLog)
     }
 }

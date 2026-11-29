@@ -91,6 +91,9 @@ interface HomeActions {
     fun playForce(target: String)
     fun playOffline(target: String)
     fun playIgnoringConflicts(target: String)
+
+    /** 初めての同期の競合で、サーバーのセーブを使って起動する */
+    fun playPreferRemote(target: String)
     fun abortPlay(target: String)
     fun dismissPlayDialog()
     fun finishPlay(target: String)
@@ -471,7 +474,18 @@ private fun PlayDialogs(d: PlayDialog, actions: HomeActions) {
         is PlayDialog.Conflicts -> AlertDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.play_conflicts_title, d.result.conflicts.size)) },
-            text = { SyncResultDetails(d.result, header = stringResource(R.string.play_conflicts_text)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SyncResultDetails(d.result, header = stringResource(R.string.play_conflicts_text))
+                    if (d.result.firstSync) {
+                        // 新しい端末では、エミュが最初に作った空のセーブとの競合がほとんど
+                        Text(stringResource(R.string.play_conflicts_first_sync), style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { actions.playPreferRemote(d.target) }, modifier = Modifier.testTag("prefer-remote")) {
+                            Text(stringResource(R.string.action_play_prefer_remote))
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { actions.playIgnoringConflicts(d.target) }) {
                     Text(stringResource(R.string.action_play_ignore_conflicts))
@@ -482,6 +496,23 @@ private fun PlayDialogs(d: PlayDialog, actions: HomeActions) {
                     // 競合の画面へ。ロックは解除しておく（解決してから、もう一度「遊ぶ」）
                     TextButton(onClick = { actions.abortPlay(d.target); actions.openConflicts(d.target) }) {
                         Text(stringResource(R.string.action_open_conflicts))
+                    }
+                    TextButton(onClick = { actions.abortPlay(d.target) }) { Text(stringResource(R.string.action_stop)) }
+                }
+            },
+        )
+        is PlayDialog.SyncErrors -> AlertDialog(
+            onDismissRequest = {},
+            modifier = Modifier.testTag("play-sync-errors"),
+            title = { Text(stringResource(R.string.play_sync_errors_title, d.result.errors.size)) },
+            text = { SyncResultDetails(d.result, header = stringResource(R.string.play_sync_errors_text)) },
+            confirmButton = {
+                TextButton(onClick = { actions.play(d.target) }) { Text(stringResource(R.string.action_sync_retry)) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { actions.playIgnoringConflicts(d.target) }) {
+                        Text(stringResource(R.string.action_play_anyway))
                     }
                     TextButton(onClick = { actions.abortPlay(d.target) }) { Text(stringResource(R.string.action_stop)) }
                 }

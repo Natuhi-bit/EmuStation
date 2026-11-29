@@ -83,6 +83,13 @@ class SyncEngineTest {
     }
 
     @Test
+    fun firstSync_isMarkedOnlyOnce() {
+        local("a.bin", "a")
+        assertTrue(sync().firstSync) // 前回の同期の記録がない
+        assertFalse(sync().firstSync)
+    }
+
+    @Test
     fun dryRun_changesNothing() {
         local("up.bin", "u")
         remote("down.bin", "d", 1)

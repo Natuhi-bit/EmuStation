@@ -80,6 +80,7 @@ class SyncEngine(
             val local = fs.scan(t)
             val remoteFiles = remote.manifest(prefix)
             base += baseStore.load(t.name)
+            val firstSync = base.isEmpty()
 
             val rels = (local.keys + remoteFiles.keys).filter { only == null || it in only }
             for (rel in rels.sortedWith(CODE_POINT_ORDER)) {
@@ -97,6 +98,7 @@ class SyncEngine(
             return SyncResult(
                 t.name, mode, prefer, dryRun,
                 uploaded.toList(), downloaded.toList(), conflicts.toList(), errors.toList(),
+                firstSync = firstSync,
             )
         }
 

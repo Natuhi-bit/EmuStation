@@ -549,6 +549,30 @@ class BackupManager:
             self.running = None
             self.lock.release()
 
+    # ---- 使われていない実体の掃除（バックアップ・復元と重ならないように、同じ鍵で）
+    GC_KEY = "gc_status"
+
+    def gc(self) -> dict:
+        if self.core.gc_blobs is None:
+            return {"removed_blobs": 0, "freed_bytes": 0}
+        if not self.lock.acquire(blocking=False):
+            raise BackupError("バックアップ・復元を実行中です")
+        try:
+            self.running = "使われていないファイルを掃除しています"
+            r = self.core.gc_blobs()
+            self.core.meta_set(self.GC_KEY, json.dumps({"last_run": time.time(), **r}))
+            return r
+        finally:
+            self.running = None
+            self.lock.release()
+
+    def gc_due(self, now: float | None = None) -> bool:
+        """前回の掃除から 1 日たったか"""
+        raw = self.core.meta_get(self.GC_KEY)
+        last = json.loads(raw).get("last_run") if raw else None
+        now = now if now is not None else time.time()
+        return last is None or now - last >= 24 * 3600
+
     def run_in_background(self, only: str | None = None, force: bool = False) -> None:
         if self.lock.locked():
             raise BackupError("ほかのバックアップ・復元を実行中です")
@@ -583,6 +607,10 @@ class BackupManager:
                 with contextlib.suppress(Exception):
                     if self.due():
                         self.run()
+                # バックアップのあとに（同じスレッドで順に）1 日 1 回掃除する
+                with contextlib.suppress(Exception):
+                    if self.gc_due():
+                        self.gc()
         self._thread = threading.Thread(target=loop, daemon=True, name="emusync-backup-scheduler")
         self._thread.start()
 

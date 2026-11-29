@@ -72,7 +72,7 @@ class Core:
 
     def __init__(self, *, db: Callable, data_dir: Path, blob_path: Callable, check_path: Callable,
                  check_target: Callable, put_version: Callable, restore_version: Callable,
-                 register_device: Callable, max_bytes: int):
+                 register_device: Callable, max_bytes: int, gc_blobs: Callable | None = None):
         self.db = db
         self.data_dir = data_dir
         self.blob_path = blob_path
@@ -82,6 +82,7 @@ class Core:
         self.restore_version = restore_version
         self.register_device = register_device
         self.max_bytes = max_bytes
+        self.gc_blobs = gc_blobs
         self.backup = _backup.BackupManager(self)
 
     # ---- meta テーブル

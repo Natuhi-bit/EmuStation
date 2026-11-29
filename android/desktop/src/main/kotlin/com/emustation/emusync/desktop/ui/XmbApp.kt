@@ -365,6 +365,7 @@ private fun Header(now: (() -> Long)?, modifier: Modifier, server: ServerStatus)
 private fun overlayBack(app: AppController, p: PlayPhase) {
     when (p) {
         is PlayPhase.Conflicts -> app.abortPlay(p.game)
+        is PlayPhase.SyncErrors -> app.abortPlay(p.game)
         is PlayPhase.Working, is PlayPhase.Playing -> Unit
         else -> app.play.dismiss()
     }
@@ -435,9 +436,34 @@ private fun PlayOverlay(app: AppController, p: PlayPhase, openConflicts: (String
                     Text("競合が ${p.result.conflicts.size} 件あります", color = XmbText.warn, fontSize = 17.sp)
                     Text("手元とサーバーの両方で変わったセーブがあるので、起動を止めました（何も上書きしていません）", color = XmbText.secondary)
                     p.result.conflicts.take(5).forEach { Text("! ${it.rel}", color = XmbText.warn, fontSize = 13.sp) }
+                    if (p.result.firstSync) {
+                        // 新しい端末では、エミュが最初に作った空のセーブとの競合がほとんど
+                        Text(
+                            "この PC で初めての同期です。エミュが最初に作った空のセーブと、ほかの端末で遊んだサーバーのセーブが競合しているのかもしれません。" +
+                                "サーバーのセーブを使うと、手元のファイルは退避してから取得します",
+                            color = XmbText.secondary,
+                        )
+                        Button(onClick = { app.playPreferRemote(g) }, modifier = Modifier.focusRing().testTag("prefer-remote")) {
+                            Text("サーバーのセーブを使って起動")
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { app.playIgnoringConflicts(g) }, modifier = Modifier.focusRing()) { Text("無視して起動") }
                         OutlinedButton(onClick = { app.abortPlay(g); openConflicts(g.target) }, modifier = Modifier.focusRequester(first).focusRing()) { Text("競合を見る") }
+                        TextButton(onClick = { app.abortPlay(g) }, modifier = Modifier.focusRing()) { Text("やめる") }
+                    }
+                }
+                is PlayPhase.SyncErrors -> {
+                    Text("${p.result.errors.size} 件のファイルを同期できませんでした", color = XmbText.warn, fontSize = 17.sp)
+                    Text(
+                        "このまま遊ぶと、新しいセーブと古いセーブが混ざるおそれがあるので、起動を止めました。" +
+                            "通信を確かめて、もう一度同期してください",
+                        color = XmbText.secondary,
+                    )
+                    p.result.errors.take(5).forEach { Text("! ${it.rel}：${it.message}", color = XmbText.warn, fontSize = 13.sp) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { app.playGame(g) }, modifier = Modifier.focusRequester(first).focusRing().testTag("sync-retry")) { Text("もう一度同期") }
+                        OutlinedButton(onClick = { app.playIgnoringConflicts(g) }, modifier = Modifier.focusRing()) { Text("このまま起動") }
                         TextButton(onClick = { app.abortPlay(g) }, modifier = Modifier.focusRing()) { Text("やめる") }
                     }
                 }

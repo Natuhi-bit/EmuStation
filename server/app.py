@@ -14,6 +14,7 @@ emusync server - エミュレータのセーブデータ同期サーバー（最
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -226,7 +227,43 @@ def write_blob(data: bytes) -> str:
         tmp = bp.with_suffix(".tmp" + secrets.token_hex(4))
         tmp.write_bytes(data)
         os.replace(tmp, bp)
+    else:
+        # 同じ内容を使い回すときは日時を新しくする（掃除 gc_blobs が、登録される前に消さないように）
+        with contextlib.suppress(OSError):
+            os.utime(bp, None)
     return sha
+
+
+def gc_blobs(min_age: float = 3600, now: float | None = None) -> dict:
+    """
+    どの版（files・versions）からも使われていない実体を消す。古い版を切り詰めたあとに残る分。
+    書かれてから min_age 秒以内のもの（送信中で、まだ登録されていないかもしれない）は消さない
+    """
+    now = now if now is not None else time.time()
+    with db() as conn:
+        used = {r[0] for r in conn.execute("SELECT sha256 FROM files UNION SELECT sha256 FROM versions")}
+    removed = 0
+    freed = 0
+    if BLOB_DIR.is_dir():
+        for sub in BLOB_DIR.iterdir():
+            if not sub.is_dir():
+                continue
+            for f in sub.iterdir():
+                name = f.name
+                try:
+                    st = f.stat()
+                except OSError:
+                    continue
+                if now - st.st_mtime < min_age:
+                    continue
+                # 書きかけの一時ファイルも、古ければ消す
+                if name in used and ".tmp" not in name:
+                    continue
+                with contextlib.suppress(OSError):
+                    f.unlink()
+                    removed += 1
+                    freed += st.st_size
+    return {"removed_blobs": removed, "freed_bytes": freed}
 
 
 def put_version(path: str, data: bytes, device: str, base_version: int | None) -> dict:
@@ -416,9 +453,13 @@ def _cli() -> None:
             print(name, r)
     elif len(sys.argv) >= 2 and sys.argv[1] == "restore-backup":
         _cli_restore(sys.argv[2:])
+    elif len(sys.argv) >= 2 and sys.argv[1] == "gc":
+        # 使われていない実体（古い版の切り詰めで残った分）を今すぐ消す
+        r = ADMIN.backup.gc()
+        print(f"{r['removed_blobs']} 個（{r['freed_bytes'] / 1024 / 1024:.1f} MB）消しました")
     else:
         print("使い方: python3 app.py add-device <名前> | remove-device <名前> | list-devices | set-admin-password\n"
-              "                     | backup [--force] | restore-backup（--help で説明）")
+              "                     | backup [--force] | restore-backup（--help で説明）| gc")
 
 
 def _cli_restore(args: list[str]) -> None:
@@ -472,7 +513,7 @@ import admin as _admin  # noqa: E402
 ADMIN = _admin.Core(
     db=db, data_dir=DATA_DIR, blob_path=blob_path, check_path=check_path, check_target=check_target,
     put_version=put_version, restore_version=restore_version, register_device=register_device,
-    max_bytes=MAX_BYTES,
+    max_bytes=MAX_BYTES, gc_blobs=gc_blobs,
 )
 app.include_router(_admin.build_router(ADMIN))
 

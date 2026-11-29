@@ -8,6 +8,7 @@ import com.emustation.emusync.data.api.PlayLocks
 import com.emustation.emusync.data.db.PlaySessionDao
 import com.emustation.emusync.data.db.PlaySessionEntity
 import com.emustation.emusync.data.db.TargetDao
+import com.emustation.emusync.domain.sync.Prefer
 import com.emustation.emusync.domain.sync.SyncMode
 import com.emustation.emusync.domain.sync.SyncResult
 import com.emustation.emusync.ui.common.UiText
@@ -30,6 +31,9 @@ sealed interface StartResult {
 
     /** 同期で競合が出た。ロックは持ったまま。[無視して起動] / [やめる] */
     data class Conflicts(val result: SyncResult) : StartResult
+
+    /** 同期で送受信できなかったファイルがある（新旧が混ざらないように止める）。ロックは持ったまま。[もう一度] / [このまま起動] / [やめる] */
+    data class SyncErrors(val result: SyncResult) : StartResult
 
     /** 起動をやめる */
     data class Failed(val message: UiText) : StartResult
@@ -106,10 +110,13 @@ class PlaySessionManager(
             is SyncOutcome.Done -> o.result
         }
 
-        // 4. 競合が出たら起動を止める（ロックは持ったまま。無視して起動するか、やめるかを選ぶ）
+        // 4. 一部のファイルを取得できなかったら起動を止める（通信が途中で切れたなど）。新しいファイルと古いファイルが混ざった
+        //    セーブで遊ぶと、混ざったまま保存して送ってしまうおそれがある（ロックは持ったまま）
+        if (r.errors.isNotEmpty()) return StartResult.SyncErrors(r)
+        // 5. 競合が出たら起動を止める（ロックは持ったまま。無視して起動するか、やめるかを選ぶ）
         if (r.conflicts.isNotEmpty()) return StartResult.Conflicts(r)
 
-        // 5. プレイセッションを記録する
+        // 6. プレイセッションを記録する
         return StartResult.Ready(begin(target, online = true), r)
     }
 
@@ -125,6 +132,24 @@ class PlaySessionManager(
     /** 競合を無視して起動する（ロックは [start] で取得済み） */
     suspend fun startIgnoringConflicts(target: String): StartResult.Ready =
         StartResult.Ready(begin(target, online = true), null)
+
+    /**
+     * 競合したファイルはサーバーのセーブを使って起動する（初めての同期のとき。手元のファイルは backups に退避する）。
+     * ロックは [start] で取得済み
+     */
+    suspend fun startPreferRemote(target: String): StartResult {
+        val t = targets.get(target) ?: return StartResult.Failed(UiText(R.string.err_target_missing, target))
+        val r = when (val o = sync.run(t, SyncMode.SYNC, prefer = Prefer.REMOTE)) {
+            is SyncOutcome.Failed -> {
+                locks()?.let { releaseQuietly(it, target) }
+                return StartResult.Failed(o.message)
+            }
+            is SyncOutcome.Done -> o.result
+        }
+        if (r.errors.isNotEmpty()) return StartResult.SyncErrors(r)
+        if (r.conflicts.isNotEmpty()) return StartResult.Conflicts(r)
+        return StartResult.Ready(begin(target, online = true), r)
+    }
 
     /**
      * 自動で送ったあとで、エミュに戻ってきた（まだ遊んでいた）。プレイ中に戻す。
@@ -198,6 +223,26 @@ class PlaySessionManager(
         return FinishResult.Done(r)
     }
 
+    /**
+     * 遊んでいる間に、ロックの期限を延ばす（見張りのサービスが 30 分ごとに呼ぶ）。
+     * つながらないときは何もしない。ほかの端末が奪っていたら（423）、その端末名を返す
+     */
+    suspend fun renewLock(target: String): String? {
+        val s = sessions.get(target) ?: return null
+        if (!s.online) return null
+        val api = locks() ?: return null
+        return try {
+            api.lock(target, PLAY_LOCK_TTL, force = false)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException.Locked423) {
+            e.device
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private suspend fun releaseQuietly(api: PlayLocks, target: String) {
         try {
             api.unlock(target)
@@ -209,8 +254,15 @@ class PlaySessionManager(
     }
 
     companion object {
-        /** 設計書 §5.1：プレイ中ロックは 12 時間 */
-        const val PLAY_LOCK_TTL = 43200
+        /**
+         * プレイ中ロックの期限（秒）。遊んでいる間は見張りのサービスが [RENEW_EVERY_MS] ごとに延ばす。
+         * 端末が落ちても、ほかの端末が待たされるのはこの時間まで（以前は 12 時間）。
+         * 見張りのサービスは「エミュを閉じたら自動で送る」が有効なときだけ動くので、Windows（3 時間）より長め
+         */
+        const val PLAY_LOCK_TTL = 6 * 3600
+
+        /** ロックを延ばす間隔 */
+        const val RENEW_EVERY_MS = 30 * 60_000L
 
         /** サーバーまで届かなかったエラーか（VPN を確認） */
         fun isUnreachable(e: Throwable) = e is ApiException.Offline || e is ApiException.Network

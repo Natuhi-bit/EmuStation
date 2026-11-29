@@ -6,9 +6,13 @@ import com.emustation.emusync.desktop.data.AppConfig
 import com.emustation.emusync.desktop.data.Game
 import com.emustation.emusync.desktop.data.PlaySession
 import com.emustation.emusync.desktop.platform.Launcher
+import com.emustation.emusync.domain.sync.Prefer
 import com.emustation.emusync.domain.sync.SyncMode
 import com.emustation.emusync.domain.sync.SyncResult
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.coroutines.cancellation.CancellationException
@@ -21,6 +25,9 @@ sealed interface PlayPhase {
     data class LockedByOther(override val game: Game, val device: String, val expiresAt: Double) : PlayPhase
     data class Unreachable(override val game: Game, val message: String) : PlayPhase
     data class Conflicts(override val game: Game, val result: SyncResult) : PlayPhase
+
+    /** 遊ぶ前の同期で、送受信できなかったファイルがある（新旧が混ざったセーブで遊ばないように、起動を止める） */
+    data class SyncErrors(override val game: Game, val result: SyncResult) : PlayPhase
     data class Playing(override val game: Game, val since: Long, val online: Boolean) : PlayPhase
     data class Finished(override val game: Game, val text: String, val conflicts: Int) : PlayPhase
     data class Failed(override val game: Game, val message: String) : PlayPhase
@@ -37,6 +44,8 @@ class PlayController(
     private val sync: SyncService,
     private val runAndWait: suspend (List<String>, () -> Unit) -> Long = Launcher::runAndWait,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** 遊んでいる間に、ロックを延ばす間隔（テストでは短くする） */
+    private val renewEveryMs: Long = RENEW_EVERY_MS,
 ) {
     private val _phase = MutableStateFlow<PlayPhase?>(null)
     val phase: StateFlow<PlayPhase?> = _phase.asStateFlow()
@@ -104,9 +113,17 @@ class PlayController(
                 release(game.target)
                 return fail(game, o.message)
             }
-            is SyncOutcome.Done -> if (o.result.conflicts.isNotEmpty()) {
-                _phase.value = PlayPhase.Conflicts(game, o.result) // ロックは持ったまま
-                return
+            is SyncOutcome.Done -> when {
+                // 一部のファイルを取得できなかった（通信が途中で切れたなど）。新しいファイルと古いファイルが混ざったセーブで
+                // 遊ぶと、混ざったまま保存して送ってしまうおそれがあるので止める（ロックは持ったまま）
+                o.result.errors.isNotEmpty() -> {
+                    _phase.value = PlayPhase.SyncErrors(game, o.result)
+                    return
+                }
+                o.result.conflicts.isNotEmpty() -> {
+                    _phase.value = PlayPhase.Conflicts(game, o.result) // ロックは持ったまま
+                    return
+                }
             }
         }
         launch(game, cmd, online = true)
@@ -117,6 +134,26 @@ class PlayController(
         if (!claim(game, "起動しています…")) return
         val cmd = command(game) ?: return fail(game, noEmulator(game))
         launch(game, cmd, online = false)
+    }
+
+    /**
+     * 競合したファイルはサーバーのセーブを使って起動する（初めての同期のとき。手元のファイルは backups に退避する）。
+     * ロックは取得済み
+     */
+    suspend fun playPreferRemote(game: Game) {
+        if (!claim(game, "サーバーのセーブを取得しています…")) return
+        val cmd = command(game) ?: return fail(game, noEmulator(game))
+        when (val o = sync.run(game.target, SyncMode.SYNC, prefer = Prefer.REMOTE, trigger = "play")) {
+            is SyncOutcome.Failed -> {
+                release(game.target)
+                return fail(game, o.message)
+            }
+            is SyncOutcome.Done -> when {
+                o.result.errors.isNotEmpty() -> return run { _phase.value = PlayPhase.SyncErrors(game, o.result) }
+                o.result.conflicts.isNotEmpty() -> return run { _phase.value = PlayPhase.Conflicts(game, o.result) }
+            }
+        }
+        launch(game, cmd, online = true)
     }
 
     /** 競合を無視して起動する（ロックは取得済み） */
@@ -141,7 +178,15 @@ class PlayController(
         sync.records.putSession(PlaySession(game.target, game.id, prev?.startedAt ?: clock(), online))
         _phase.value = PlayPhase.Working(game, "${game.title} を起動しています…")
         val seconds = try {
-            runAndWait(cmd) { _phase.value = PlayPhase.Playing(game, clock(), online) }
+            coroutineScope {
+                // 遊んでいる間は、ロックの期限を延ばす（長く遊んでも、ほかの端末が起動できてしまわないように）
+                val renew = if (online) launch { renewWhilePlaying(game.target) } else null
+                try {
+                    runAndWait(cmd) { _phase.value = PlayPhase.Playing(game, clock(), online) }
+                } finally {
+                    renew?.cancel()
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -189,10 +234,27 @@ class PlayController(
         }
     }
 
+    /** [renewEveryMs] ごとにロックを延ばす。ほかの端末が奪っていたら（423）やめる。つながらないときは次の回に */
+    private suspend fun renewWhilePlaying(target: String) {
+        while (true) {
+            delay(renewEveryMs)
+            val api = locks() ?: continue
+            try {
+                api.lock(target, PLAY_LOCK_TTL, false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: ApiException.Locked423) {
+                return
+            } catch (_: Exception) {
+                // つながらない。次の回に
+            }
+        }
+    }
+
     /** 外せなかったロック（つながらなかったなど）。あとで外し直す */
     private val pendingRelease = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
-    /** ロックを外す。外せなければ覚えておき、[retryReleases] で外し直す（ほかの端末が 12 時間「プレイ中」にならないように） */
+    /** ロックを外す。外せなければ覚えておき、[retryReleases] で外し直す（ほかの端末が、ロックの期限まで「プレイ中」と待たされないように） */
     private suspend fun release(target: String) {
         val api = locks() ?: return
         try {
@@ -207,7 +269,7 @@ class PlayController(
 
     /** 外せなかったロックを外し直す（今そのゲームで遊んでいない・送り残しのないものだけ） */
     suspend fun retryReleases() {
-        val playing = _phase.value?.takeIf { busy || it is PlayPhase.Conflicts }?.game?.target
+        val playing = _phase.value?.takeIf { busy || it is PlayPhase.Conflicts || it is PlayPhase.SyncErrors }?.game?.target
         val sessions = sync.records.sessions().map { it.target }.toSet()
         for (t in pendingRelease.toList()) if (t != playing && t !in sessions) release(t)
     }
@@ -219,6 +281,13 @@ class PlayController(
     private fun empty(target: String) = SyncResult(target, SyncMode.PUSH, null, false, emptyList(), emptyList(), emptyList(), emptyList())
 
     companion object {
-        const val PLAY_LOCK_TTL = 43200
+        /**
+         * プレイ中ロックの期限（秒）。遊んでいる間は [RENEW_EVERY_MS] ごとに延ばす。
+         * PC が落ちても、ほかの端末が待たされるのはこの時間まで（以前は 12 時間）
+         */
+        const val PLAY_LOCK_TTL = 3 * 3600
+
+        /** ロックを延ばす間隔 */
+        const val RENEW_EVERY_MS = 30 * 60_000L
     }
 }

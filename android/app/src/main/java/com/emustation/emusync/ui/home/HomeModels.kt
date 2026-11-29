@@ -66,6 +66,9 @@ sealed interface PlayDialog {
     /** 競合が出た。[無視して起動] / [やめる] */
     data class Conflicts(override val target: String, override val machine: String, val result: SyncResult) : PlayDialog
 
+    /** 送受信できなかったファイルがある。[もう一度同期] / [このまま起動] / [やめる] */
+    data class SyncErrors(override val target: String, override val machine: String, val result: SyncResult) : PlayDialog
+
     data class Error(override val target: String, override val machine: String, val message: UiText) : PlayDialog
 }
 
