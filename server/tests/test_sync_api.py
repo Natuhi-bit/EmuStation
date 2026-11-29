@@ -155,3 +155,32 @@ def test_gzip_upload_rejects_broken_and_bombs(client, core, monkeypatch):
     bomb = gzip.compress(b"\0" * 1_000_000)
     assert client.put("/api/files/psp/b.bin", content=bomb,
                       headers={**h, "If-Match": "0", "X-SHA256": sha(b"\0" * 1_000_000), "Content-Encoding": "gzip"}).status_code == 413
+
+
+def test_delete_file_keeps_history_and_recreate_continues_versions(client, core):
+    h = add_device(core, "win")
+    put(client, h, "psp/S/DATA.BIN", b"v1", 0)
+    put(client, h, "psp/S/DATA.BIN", b"v2", 1)
+    # 古い版を基準にした削除は 409（その間にほかの端末が更新した）
+    r = client.delete("/api/files/psp/S/DATA.BIN", headers={**h, "If-Match": "1"})
+    assert r.status_code == 409 and r.json()["detail"]["server_version"] == 2
+    assert client.delete("/api/files/psp/S/DATA.BIN", headers={**h, "If-Match": "2"}).json()["deleted"]
+    m = client.get("/api/manifest", params={"prefix": "psp/"}, headers=h).json()
+    assert "psp/S/DATA.BIN" not in [f["path"] for f in m["files"]]
+    # 消した印（アプリは、これがあるときだけ手元からも消す）
+    assert [(d["path"], d["version"], d["device"]) for d in m["deleted"]] == [("psp/S/DATA.BIN", 2, "win")]
+    assert client.get("/api/files/psp/S/DATA.BIN", headers=h).status_code == 404
+    # もう消えていれば、そのまま成功
+    assert client.delete("/api/files/psp/S/DATA.BIN", headers={**h, "If-Match": "2"}).json()["already"]
+    # 履歴は残り、戻せる
+    hist = client.get("/api/history/psp/S/DATA.BIN", headers=h).json()["versions"]
+    assert [v["version"] for v in hist] == [2, 1]
+    r = client.post("/api/restore/psp/S/DATA.BIN", json={"version": 1}, headers=h)
+    assert r.json()["version"] == 3
+    assert client.get("/api/manifest", params={"prefix": "psp/"}, headers=h).json()["deleted"] == []  # 戻したら印は外れる
+    assert client.get("/api/files/psp/S/DATA.BIN", headers=h).content == b"v1"
+    # 消してから作り直す（基準は 0）と、版番号は履歴の続き
+    client.delete("/api/files/psp/S/DATA.BIN", headers={**h, "If-Match": "3"})
+    r = put(client, h, "psp/S/DATA.BIN", b"new", 0)
+    assert r.status_code == 200 and r.json()["version"] == 4
+    assert client.get("/api/manifest", params={"prefix": "psp/"}, headers=h).json()["deleted"] == []  # 作り直したら印は外れる

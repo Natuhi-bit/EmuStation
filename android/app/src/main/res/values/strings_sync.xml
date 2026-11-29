@@ -45,6 +45,9 @@
     <string name="sum_downloaded">取得 %1$d</string>
     <string name="sum_conflicts">競合 %1$d</string>
     <string name="sum_errors">失敗 %1$d</string>
+    <string name="sum_deleted">削除 %1$d</string>
+    <string name="result_deleted_remote">%1$s（手元で消したので、サーバーからも消しました。履歴から戻せます）</string>
+    <string name="result_deleted_local">%1$s（ほかの端末で消されたので、手元からも消しました。backups に退避しています）</string>
     <string name="sum_nothing">変更なし</string>
     <string name="msg_sync_finished">%1$s: %2$s</string>
     <string name="msg_sync_failed">%1$s: 同期できませんでした。%2$s</string>

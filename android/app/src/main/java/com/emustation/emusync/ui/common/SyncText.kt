@@ -7,10 +7,11 @@ import java.text.DateFormat
 import java.util.Date
 
 /** 「送信 2・取得 1・競合 1」のような要約。何もなければ「変更なし」 */
-fun syncSummary(context: Context, uploaded: Int, downloaded: Int, conflicts: Int, errors: Int): String {
+fun syncSummary(context: Context, uploaded: Int, downloaded: Int, conflicts: Int, errors: Int, deleted: Int = 0): String {
     val parts = buildList {
         if (uploaded > 0) add(context.getString(R.string.sum_uploaded, uploaded))
         if (downloaded > 0) add(context.getString(R.string.sum_downloaded, downloaded))
+        if (deleted > 0) add(context.getString(R.string.sum_deleted, deleted))
         if (conflicts > 0) add(context.getString(R.string.sum_conflicts, conflicts))
         if (errors > 0) add(context.getString(R.string.sum_errors, errors))
     }

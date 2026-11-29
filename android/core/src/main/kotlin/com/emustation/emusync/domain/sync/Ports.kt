@@ -10,6 +10,9 @@ interface RemoteApi {
     /** `GET /api/manifest?prefix=`。キーは prefix を取り除いた相対パス */
     suspend fun manifest(prefix: String): Map<String, RemoteFile>
 
+    /** 一覧と、消したファイルの印（同じ `GET /api/manifest`）。印を返さない実装は、消したものは空 */
+    suspend fun manifestWithDeletions(prefix: String): RemoteManifest = RemoteManifest(manifest(prefix))
+
     /**
      * `GET /api/files/{path}`。本文を [out] に書き、SHA-256 を検証する。
      * 一致しなければ例外を投げる（[out] に書いた内容は呼び出し側が捨てる）。
@@ -18,6 +21,12 @@ interface RemoteApi {
 
     /** `PUT /api/files/{path}`。409 は例外ではなく [UploadOutcome.Rejected] で返す */
     suspend fun upload(path: String, content: UploadContent, baseVersion: Int): UploadOutcome
+
+    /**
+     * `DELETE /api/files/{path}`（手元で消したファイルを、サーバーからも消す。履歴は残る）。
+     * 409 は [DeleteOutcome.Rejected]。削除に対応していないサーバーは [DeleteOutcome.Unsupported]
+     */
+    suspend fun delete(path: String, baseVersion: Int): DeleteOutcome = DeleteOutcome.Unsupported
 }
 
 /** 手元のファイル操作。実装は data/storage/JavaLocalFs */
@@ -40,6 +49,14 @@ interface LocalFs {
 
     /** ファイルを移す（既存のファイルは置き換える）。移し先の親フォルダは作る */
     fun move(src: String, dst: String)
+
+    /** ファイルを消す（ほかの端末で消されたセーブ。呼ぶ前に backups に写しておく） */
+    fun delete(path: String) {
+        throw UnsupportedOperationException("delete")
+    }
+
+    /** 同期するフォルダがあるか（なければ、手元から消えたように見えても、サーバーからは消さない） */
+    fun rootExists(target: SyncTarget): Boolean = true
 
     /**
      * そのファイルのハッシュの記録（キャッシュ）を消して、次の走査で計算し直させる。

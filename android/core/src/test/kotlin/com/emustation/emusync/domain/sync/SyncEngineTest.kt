@@ -192,14 +192,86 @@ class SyncEngineTest {
     }
 
     @Test
-    fun deletion_isNotPropagated() {
+    fun deletion_isPropagatedToServer_andHistoryIsKept() {
         local("f.bin", "x")
         sync()
         File(root, "f.bin").delete()
         val r = sync()
-        assertEquals(listOf("f.bin"), r.downloaded) // サーバーから戻ってくる
+        assertEquals(listOf("f.bin"), r.deletedRemote) // 手元で消したので、サーバーからも消す
+        assertEquals(null, server.get("psp/f.bin"))
+        assertEquals(mapOf("psp/f.bin" to 1), server.deletions.toMap()) // 消した印
+        assertEquals(null, baseStore.data["psp"]!!["f.bin"])
+        assertTrue(sync().let { it.uploaded.isEmpty() && it.downloaded.isEmpty() && it.deletedRemote.isEmpty() })
+    }
+
+    @Test
+    fun deletionOnOtherDevice_isPropagatedLocally_withBackup() {
+        local("f.bin", "x")
+        sync()
+        // ほかの端末が消した（サーバーに消した印がある）
+        runBlocking { server.client("other").delete("psp/f.bin", 1) }
+        val r = sync()
+        assertEquals(listOf("f.bin"), r.deletedLocal)
+        assertFalse(File(root, "f.bin").exists())
+        val backup = File(appDir, "backups/psp").walkTopDown().single { it.isFile }
+        assertEquals("x", backup.readText()) // 消す前に退避してある
+    }
+
+    @Test
+    fun missingOnServerWithoutTombstone_isUploadedAgain() {
+        // サーバーを古いバックアップから戻した・別のサーバーにした（消した印がない）。手元からは消さず、送り直す
+        local("f.bin", "x")
+        sync()
+        val fresh = FakeServer()
+        val r = runBlocking { SyncEngine(fresh.client("me"), JavaLocalFs(), baseStore, appDir.path, mutexes = TargetMutexes()).sync(target) }
+        assertEquals(listOf("f.bin"), r.uploaded)
+        assertTrue(r.deletedLocal.isEmpty())
         assertEquals("x", File(root, "f.bin").readText())
-        assertEquals(1, server.get("psp/f.bin")!!.version)
+    }
+
+    @Test
+    fun modificationWinsOverDeletion() {
+        local("f.bin", "x")
+        sync()
+        // ほかの端末が消したが、手元では変えていた → 手元のものを送る
+        runBlocking { server.client("other").delete("psp/f.bin", 1) }
+        local("f.bin", "changed")
+        assertEquals(listOf("f.bin"), sync().uploaded)
+        assertEquals("changed", String(server.get("psp/f.bin")!!.data))
+        // 手元で消したが、ほかの端末が変えていた → サーバーのものを取る
+        File(root, "f.bin").delete()
+        remote("f.bin", "edited elsewhere", 3)
+        assertEquals(listOf("f.bin"), sync().downloaded)
+    }
+
+    @Test
+    fun deletion_safetyGuards() {
+        for (i in 1..8) local("S$i/DATA.BIN", "$i")
+        local("keep.bin", "k")
+        sync()
+        // 一度にたくさん消えている（8 件。前回の 9 件の半分以上）→ サーバーからは消さずに知らせる
+        for (i in 1..8) File(root, "S$i/DATA.BIN").delete()
+        val r = sync()
+        assertTrue(r.deletedRemote.isEmpty())
+        assertEquals(8, r.errors.size)
+        assertEquals(9, runBlocking { server.client("x").manifest("psp/") }.size)
+        // 同期するフォルダごとない（SD カードが外れている）→ 何も消さない
+        root.deleteRecursively()
+        val r2 = sync()
+        assertTrue(r2.deletedRemote.isEmpty() && r2.errors.isEmpty())
+    }
+
+    @Test
+    fun deletion_unsupportedServer_keepsBaseAndRetriesLater() {
+        local("f.bin", "x")
+        sync()
+        File(root, "f.bin").delete()
+        server.deleteUnsupported = true
+        val r = sync()
+        assertTrue(r.deletedRemote.isEmpty() && r.downloaded.isEmpty())
+        assertEquals(1, baseStore.data["psp"]!!["f.bin"]!!.version)
+        server.deleteUnsupported = false
+        assertEquals(listOf("f.bin"), sync().deletedRemote)
     }
 
     @Test
@@ -244,7 +316,7 @@ class SyncEngineTest {
     fun manifestFailure_throws_andBaseIsNotSaved() {
         local("f.bin", "x")
         val failing = object : RemoteApi by server.client("me") {
-            override suspend fun manifest(prefix: String): Map<String, RemoteFile> =
+            override suspend fun manifestWithDeletions(prefix: String): RemoteManifest =
                 throw ApiException.Offline("down")
         }
         try {
@@ -268,11 +340,11 @@ class SyncEngineTest {
         var inside = 0
         var maxInside = 0
         val slow = object : RemoteApi by server.client("me") {
-            override suspend fun manifest(prefix: String): Map<String, RemoteFile> {
+            override suspend fun manifestWithDeletions(prefix: String): RemoteManifest {
                 maxInside = maxOf(maxInside, ++inside)
                 kotlinx.coroutines.delay(50)
                 inside--
-                return server.client("me").manifest(prefix)
+                return server.client("me").manifestWithDeletions(prefix)
             }
         }
         val mutexes = TargetMutexes()

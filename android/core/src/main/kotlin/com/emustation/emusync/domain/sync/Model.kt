@@ -55,6 +55,19 @@ class UploadContent(
     val open: () -> InputStream,
 )
 
+/** サーバーの一覧。[deleted] は消したファイル（相対パス → 消したときの版）。古いサーバーは空 */
+data class RemoteManifest(val files: Map<String, RemoteFile>, val deleted: Map<String, Int> = emptyMap())
+
+sealed interface DeleteOutcome {
+    data object Ok : DeleteOutcome
+
+    /** 409：サーバーの版が If-Match と違う＝他の端末が先に更新した */
+    data class Rejected(val serverVersion: Int, val serverSha256: String?) : DeleteOutcome
+
+    /** 削除に対応していないサーバー（まだ更新していない）。何もしない */
+    data object Unsupported : DeleteOutcome
+}
+
 sealed interface UploadOutcome {
     /** 新しい版ができた、または内容が同じで版が進まなかった（[unchanged]） */
     data class Ok(val version: Int, val sha256: String, val unchanged: Boolean) : UploadOutcome
@@ -110,8 +123,12 @@ data class SyncResult(
      * 競合の記録はこの範囲で置き換える。only を指定しなければ null
      */
     val scope: Set<String>? = null,
+    /** ほかの端末で消されたので、手元からも消した（backups に退避した）ファイル */
+    val deletedLocal: List<String> = emptyList(),
+    /** 手元で消したので、サーバーからも消したファイル（サーバーの履歴には残る） */
+    val deletedRemote: List<String> = emptyList(),
 ) {
     val isClean: Boolean get() = conflicts.isEmpty() && errors.isEmpty()
     val hasChanges: Boolean
-        get() = uploaded.isNotEmpty() || downloaded.isNotEmpty() || !isClean
+        get() = uploaded.isNotEmpty() || downloaded.isNotEmpty() || deletedLocal.isNotEmpty() || deletedRemote.isNotEmpty() || !isClean
 }

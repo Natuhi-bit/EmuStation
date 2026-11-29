@@ -72,6 +72,7 @@ class PythonParityTest {
         val prefer = input["prefer"]!!.strOrNull()?.let { Prefer.valueOf(it) }
         val dryRun = input["dryRun"]!!.jsonPrimitive.boolean
         val race = input["race"]!!.jsonPrimitive.boolean
+        val tomb = input["tomb"]?.strOrNull()?.toInt()
 
         val dir = tmp.newFolder("case$i")
         val root = File(dir, "root").apply { mkdirs() }
@@ -86,6 +87,7 @@ class PythonParityTest {
                 server.seed(path, contents.getValue("W").toByteArray(), remote.second + 1)
             }
         }
+        if (tomb != null) server.deletions[path] = tomb
         val baseStore = InMemoryBaseStateStore()
         if (base != null) baseStore.data[target] = mapOf(rel to BaseEntry(sha256(contents.getValue(base.first)), base.second))
 
@@ -113,6 +115,9 @@ class PythonParityTest {
             })
             put("errors", res.errors.size)
             put("uploadBaseVersions", JsonArray(server.uploadLog.map { JsonPrimitive(it.second) }))
+            put("deleteBaseVersions", JsonArray(server.deleteLog.map { JsonPrimitive(it.second) }))
+            put("deletedLocal", JsonArray(res.deletedLocal.map(::JsonPrimitive)))
+            put("deletedRemote", JsonArray(res.deletedRemote.map(::JsonPrimitive)))
             put("local", if (lf.isFile) JsonPrimitive(letterOf.getValue(sha256(lf.readBytes()))) else JsonNull)
             put("server", srv?.let { JsonArray(listOf(JsonPrimitive(letterOf.getValue(it.sha256)), JsonPrimitive(it.version))) } ?: JsonNull)
             put("base", st?.let { JsonArray(listOf(JsonPrimitive(letterOf.getValue(it.sha256)), JsonPrimitive(it.version))) } ?: JsonNull)

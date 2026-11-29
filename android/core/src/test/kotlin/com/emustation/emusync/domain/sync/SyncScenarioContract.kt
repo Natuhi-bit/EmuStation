@@ -96,6 +96,32 @@ abstract class SyncScenarioContract {
         b.sync()
     }
 
+    // ---------------------------------------------------------------- 削除
+    @Test
+    fun deletion_travelsBetweenDevices_andCanBeRestoredFromHistory() {
+        initialState()
+        // A がセーブ（2 つのファイル）を消した → サーバーからも消える
+        a.file(data).delete()
+        a.file(icon).delete()
+        val ra = a.sync()
+        assertEquals(listOf(data, icon), ra.deletedRemote)
+        assertEquals(null, serverFile(data))
+        // B にも伝わる（消す前に backups に退避する）
+        val rb = b.sync()
+        assertEquals(listOf(data, icon), rb.deletedLocal)
+        assertFalse(b.file(data).exists())
+        val backups = File(b.appDir, "backups").walkTopDown().filter { it.isFile }.map { it.readText() }.sorted().toList()
+        assertEquals(listOf("A1", "icon"), backups)
+        // 落ち着いた
+        assertTrue(a.sync().let { it.deletedRemote.isEmpty() && it.uploaded.isEmpty() })
+        assertTrue(b.sync().let { it.deletedLocal.isEmpty() && it.downloaded.isEmpty() })
+        // 作り直すと、ふつうに伝わる
+        b.write(data, "B new")
+        assertEquals(listOf(data), b.sync().uploaded)
+        assertEquals(listOf(data), a.sync().downloaded)
+        assertEquals("B new", a.read(data))
+    }
+
     // ---------------------------------------------------------------- 1
     @Test
     fun scenario1_initialPush() {
@@ -225,8 +251,8 @@ abstract class SyncScenarioContract {
         // A が manifest を取った直後に、B が変更して送信する
         val racing = object : RemoteApi by a.remote {
             var fired = false
-            override suspend fun manifest(prefix: String): Map<String, RemoteFile> {
-                val m = a.remote.manifest(prefix)
+            override suspend fun manifestWithDeletions(prefix: String): RemoteManifest {
+                val m = a.remote.manifestWithDeletions(prefix)
                 if (!fired) {
                     fired = true
                     b.write(data, "B-edit")

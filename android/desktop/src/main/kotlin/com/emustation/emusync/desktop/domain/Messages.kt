@@ -26,10 +26,11 @@ object Messages {
 
     fun isUnreachable(e: Throwable?) = e is ApiException.Offline || e is ApiException.Network
 
-    fun summary(up: Int, down: Int, conflicts: Int, errors: Int): String {
+    fun summary(up: Int, down: Int, conflicts: Int, errors: Int, deleted: Int = 0): String {
         val parts = buildList {
             if (up > 0) add("送信 $up")
             if (down > 0) add("取得 $down")
+            if (deleted > 0) add("削除 $deleted")
             if (conflicts > 0) add("競合 $conflicts")
             if (errors > 0) add("失敗 $errors")
         }

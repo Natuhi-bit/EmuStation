@@ -676,9 +676,11 @@ fun PreviewPanel(app: AppController, target: String, onClose: () -> Unit) {
             is SyncOutcome.Failed -> Note(o.message, XmbText.error)
             is SyncOutcome.Done -> {
                 val r = o.result
-                Text(Messages.summary(r.uploaded.size, r.downloaded.size, r.conflicts.size, r.errors.size), color = XmbText.primary, fontSize = 16.sp)
+                Text(Messages.summary(r.uploaded.size, r.downloaded.size, r.conflicts.size, r.errors.size, r.deletedLocal.size + r.deletedRemote.size), color = XmbText.primary, fontSize = 16.sp)
                 r.uploaded.forEach { Text("↑ $it", color = XmbText.secondary, fontSize = 13.sp) }
                 r.downloaded.forEach { Text("↓ $it", color = XmbText.secondary, fontSize = 13.sp) }
+                r.deletedRemote.forEach { Text("× $it（手元で消したので、サーバーからも消します。履歴から戻せます）", color = XmbText.secondary, fontSize = 13.sp) }
+                r.deletedLocal.forEach { Text("× $it（ほかの端末で消されたので、手元からも消します。backups に退避します）", color = XmbText.secondary, fontSize = 13.sp) }
                 r.conflicts.forEach { Text("! ${it.rel}", color = XmbText.warn, fontSize = 13.sp) }
                 r.errors.forEach { Text("× ${it.rel}: ${it.message}", color = XmbText.error, fontSize = 13.sp) }
             }

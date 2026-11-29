@@ -81,6 +81,13 @@ class JavaLocalFs(
 
     override fun forgetHash(target: SyncTarget, rel: String) = hashCache.remove(target.name, rel)
 
+    override fun delete(path: String) {
+        val f = File(path)
+        if (f.exists() && !f.delete()) throw IOException("消せません: $path")
+    }
+
+    override fun rootExists(target: SyncTarget): Boolean = File(target.root).isDirectory
+
     override fun prepareUpload(path: String): UploadContent {
         val f = File(path)
         val size = f.length()

@@ -132,7 +132,7 @@ class SyncRepositoryTest {
     @Test
     fun offline_isLoggedAsFatal() = runBlocking {
         remote = object : RemoteApi by server.client("phone") {
-            override suspend fun manifest(prefix: String): Map<String, RemoteFile> =
+            override suspend fun manifestWithDeletions(prefix: String): com.emustation.emusync.domain.sync.RemoteManifest =
                 throw ApiException.Offline("down")
         }
         val o = repo.run(target, SyncMode.SYNC) as SyncOutcome.Failed

@@ -8,9 +8,11 @@ import com.emustation.emusync.data.api.PlayLocks
 import com.emustation.emusync.data.storage.toHex
 import com.emustation.emusync.domain.sync.BaseEntry
 import com.emustation.emusync.domain.sync.BaseStateStore
+import com.emustation.emusync.domain.sync.DeleteOutcome
 import com.emustation.emusync.domain.sync.Downloaded
 import com.emustation.emusync.domain.sync.RemoteApi
 import com.emustation.emusync.domain.sync.RemoteFile
+import com.emustation.emusync.domain.sync.RemoteManifest
 import com.emustation.emusync.domain.sync.UploadContent
 import com.emustation.emusync.domain.sync.UploadOutcome
 import java.io.OutputStream
@@ -37,6 +39,17 @@ class FakeServer {
     /** 送信の記録（path, If-Match） */
     val uploadLog = mutableListOf<Pair<String, Int>>()
 
+    /** 消したファイルの印（path → 消したときの版）。server/app.py の deletions テーブル */
+    val deletions = sortedMapOf<String, Int>()
+
+    /** 削除の記録（path, If-Match） */
+    val deleteLog = mutableListOf<Pair<String, Int>>()
+
+    /** true なら、削除に対応していない古いサーバーのふりをする */
+    var deleteUnsupported = false
+
+    private fun lastVersion(path: String) = versions[path]?.maxOfOrNull { it.version } ?: 0
+
     /** ここに入れたパスは、取得したときに本文が壊れて届く */
     val corruptOnDownload = mutableSetOf<String>()
 
@@ -62,10 +75,11 @@ class FakeServer {
         override suspend fun restore(path: String, version: Int): Int = synchronized(this@FakeServer) {
             val old = versions[path]?.firstOrNull { it.version == version }
             val cur = files[path]
-            if (old == null || cur == null) throw ApiException.Http(404, "その版はありません")
-            val e = Entry(old.data, cur.version + 1, "$device(restore v$version)", clock++)
+            if (old == null) throw ApiException.Http(404, "その版はありません")
+            val e = Entry(old.data, maxOf(cur?.version ?: 0, lastVersion(path)) + 1, "$device(restore v$version)", clock++)
             files[path] = e
             versions.getValue(path) += e
+            deletions.remove(path)
             e.version
         }
     }
@@ -112,6 +126,23 @@ class FakeServer {
             return m
         }
 
+        override suspend fun manifestWithDeletions(prefix: String): RemoteManifest {
+            val gone = synchronized(this@FakeServer) {
+                deletions.filterKeys { it.startsWith(prefix) }.mapKeys { it.key.removePrefix(prefix) }
+            }
+            return RemoteManifest(manifest(prefix), gone)
+        }
+
+        override suspend fun delete(path: String, baseVersion: Int): DeleteOutcome = synchronized(this@FakeServer) {
+            if (deleteUnsupported) return DeleteOutcome.Unsupported
+            deleteLog += path to baseVersion
+            val cur = files[path] ?: return DeleteOutcome.Ok // もう消えている
+            if (cur.version != baseVersion) return DeleteOutcome.Rejected(cur.version, cur.sha256)
+            files.remove(path)
+            deletions[path] = baseVersion
+            DeleteOutcome.Ok
+        }
+
         override suspend fun download(path: String, out: OutputStream, version: Int?): Downloaded {
             val e = get(path) ?: throw ApiException.Http(404, "ありません")
             if (path in corruptOnDownload) {
@@ -132,10 +163,12 @@ class FakeServer {
                 val current = cur?.version ?: 0
                 if (current != baseVersion) return UploadOutcome.Rejected(current, cur?.sha256)
                 if (cur != null && cur.sha256 == sha) return UploadOutcome.Ok(current, sha, unchanged = true)
-                val e = Entry(data, current + 1, device, clock++)
+                val v = maxOf(current, lastVersion(path)) + 1 // 消したあと作り直すときは、版番号を履歴の続きにする
+                val e = Entry(data, v, device, clock++)
                 files[path] = e
                 versions.getOrPut(path) { mutableListOf() } += e
-                return UploadOutcome.Ok(current + 1, sha, unchanged = false)
+                deletions.remove(path)
+                return UploadOutcome.Ok(v, sha, unchanged = false)
             }
         }
     }

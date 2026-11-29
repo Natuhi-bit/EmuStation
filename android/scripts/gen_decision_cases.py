@@ -7,7 +7,7 @@
 
 通信は偽の Api に差し替え、ファイル操作は本物の一時フォルダで行う。
 
-使い方: python3 android/scripts/gen_decision_cases.py > android/app/src/test/resources/decision_cases.json
+使い方: python3 android/scripts/gen_decision_cases.py > android/core/src/test/resources/decision_cases.json
 """
 from __future__ import annotations
 
@@ -56,10 +56,25 @@ class Resp:
 class FakeApi:
     """manifest は manifest_view を返し、取得・送信は actual（サーバーの本当の状態）に対して行う"""
 
-    def __init__(self, manifest_view: dict, actual: dict):
+    def __init__(self, manifest_view: dict, actual: dict, tombstones: dict | None = None):
         self.view = manifest_view
         self.actual = actual
+        self.tombstones = tombstones or {}
         self.uploads: list[int] = []
+        self.deletes: list[int] = []
+
+    def manifest_full(self, prefix):
+        return self.manifest(prefix), {p[len(prefix):]: v for p, v in self.tombstones.items() if p.startswith(prefix)}
+
+    def delete(self, path, base_version):
+        self.deletes.append(base_version)
+        cur = self.actual.get(path)
+        if cur is None:
+            return "ok", None
+        if cur[1] != base_version:
+            return "rejected", cur[1]
+        del self.actual[path]
+        return "ok", None
 
     def manifest(self, prefix):
         return {p[len(prefix):]: {"path": p, "version": v, "sha256": sha(d), "size": len(d),
@@ -83,7 +98,7 @@ class FakeApi:
         return Resp(200, {"path": path, "version": cv + 1, "sha256": sha(data)})
 
 
-def run_case(local, remote, base, mode, prefer, dry, race) -> dict:
+def run_case(local, remote, base, mode, prefer, dry, race, tomb=None) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         root = tmp / "root"
@@ -102,7 +117,7 @@ def run_case(local, remote, base, mode, prefer, dry, race) -> dict:
         actual = dict(view)
         if race and remote:
             actual[PATH] = (CONTENTS["W"], remote[1] + 1)
-        api = FakeApi(view, actual)
+        api = FakeApi(view, actual, {PATH: tomb} if tomb is not None else None)
 
         cfg = emusync.Config(server="x", token="x", verify=True, state_dir=state_dir, targets={})
         t = emusync.Target(TARGET, root, None, None, [])
@@ -125,6 +140,9 @@ def run_case(local, remote, base, mode, prefer, dry, race) -> dict:
                           for c in res.conflicts],
             "errors": len(res.errors),
             "uploadBaseVersions": api.uploads,
+            "deleteBaseVersions": api.deletes,
+            "deletedLocal": res.deleted_local,
+            "deletedRemote": res.deleted_remote,
             "local": LETTER[sha(lf.read_bytes())] if lf.is_file() else None,
             "server": [LETTER[sha(server[0])], server[1]] if server else None,
             "base": [LETTER[st["sha256"]], st["version"]] if st else None,
@@ -140,15 +158,18 @@ def main():
     modes = ["SYNC", "PULL", "PUSH"]
     prefers = [None, "LOCAL", "REMOTE"]
     cases = []
-    for local, remote, base, mode, prefer, dry, race in itertools.product(
-            locals_, remotes, bases, modes, prefers, [False, True], [False, True]):
+    tombs = [None, 1, 2]  # サーバーで消した印（消したときの版）。サーバーにないときだけ
+    for local, remote, base, mode, prefer, dry, race, tomb in itertools.product(
+            locals_, remotes, bases, modes, prefers, [False, True], [False, True], tombs):
         if race and not remote:
+            continue
+        if tomb is not None and remote:
             continue
         cases.append({
             "input": {"local": local, "remote": list(remote) if remote else None,
                       "base": list(base) if base else None, "mode": mode, "prefer": prefer,
-                      "dryRun": dry, "race": race},
-            "expected": run_case(local, remote, base, mode, prefer, dry, race),
+                      "dryRun": dry, "race": race, "tomb": tomb},
+            "expected": run_case(local, remote, base, mode, prefer, dry, race, tomb),
         })
     json.dump({"python": sys.version.split()[0], "target": TARGET, "rel": REL,
                "contents": {k: v.decode() for k, v in CONTENTS.items()}, "cases": cases},

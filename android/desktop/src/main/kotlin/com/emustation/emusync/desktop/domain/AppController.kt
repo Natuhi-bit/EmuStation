@@ -255,7 +255,7 @@ class AppController(
             val machine = Presets.machineOf(target)
             when (o) {
                 is SyncOutcome.Done -> notify(
-                    Notice(machine, Messages.summary(o.result.uploaded.size, o.result.downloaded.size, o.result.conflicts.size, o.result.errors.size),
+                    Notice(machine, Messages.summary(o.result.uploaded.size, o.result.downloaded.size, o.result.conflicts.size, o.result.errors.size, o.result.deletedLocal.size + o.result.deletedRemote.size),
                         error = o.result.conflicts.isNotEmpty() || o.result.errors.isNotEmpty()),
                 )
                 is SyncOutcome.Failed -> notify(Notice(machine, o.message, error = true))

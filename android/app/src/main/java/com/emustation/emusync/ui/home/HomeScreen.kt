@@ -559,13 +559,15 @@ fun SyncResultDetails(r: SyncResult, header: String? = null) {
             Spacer(Modifier.size(8.dp))
         }
         Text(
-            syncSummary(context, r.uploaded.size, r.downloaded.size, r.conflicts.size, r.errors.size),
+            syncSummary(context, r.uploaded.size, r.downloaded.size, r.conflicts.size, r.errors.size, r.deletedLocal.size + r.deletedRemote.size),
             style = MaterialTheme.typography.titleSmall,
         )
         Spacer(Modifier.size(8.dp))
         val mono = MaterialTheme.typography.bodySmall
         r.uploaded.forEach { Text("↑ $it", style = mono) }
         r.downloaded.forEach { Text("↓ $it", style = mono) }
+        r.deletedRemote.forEach { Text("× " + stringResource(R.string.result_deleted_remote, it), style = mono) }
+        r.deletedLocal.forEach { Text("× " + stringResource(R.string.result_deleted_local, it), style = mono) }
         r.conflicts.forEach { Text("! ${it.rel}", style = mono, color = MaterialTheme.colorScheme.error) }
         r.errors.forEach { Text("× ${it.rel}: ${it.message}", style = mono, color = MaterialTheme.colorScheme.error) }
         if (r.conflicts.isNotEmpty()) {

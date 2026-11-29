@@ -1,9 +1,11 @@
 package com.emustation.emusync.data.api
 
 import com.emustation.emusync.data.storage.toHex
+import com.emustation.emusync.domain.sync.DeleteOutcome
 import com.emustation.emusync.domain.sync.Downloaded
 import com.emustation.emusync.domain.sync.RemoteApi
 import com.emustation.emusync.domain.sync.RemoteFile
+import com.emustation.emusync.domain.sync.RemoteManifest
 import com.emustation.emusync.domain.sync.UploadContent
 import com.emustation.emusync.domain.sync.UploadOutcome
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +57,10 @@ data class ManifestEntry(
 )
 
 @Serializable
-private data class ManifestResponse(val files: List<ManifestEntry>)
+private data class ManifestResponse(val files: List<ManifestEntry>, val deleted: List<DeletedEntry> = emptyList())
+
+@Serializable
+private data class DeletedEntry(val path: String, val version: Int)
 
 @Serializable
 private data class UploadResponse(
@@ -132,12 +137,28 @@ class EmusyncApi(
     }
 
     /** `GET /api/manifest?prefix=`。キーは prefix を取り除いた相対パス */
-    override suspend fun manifest(prefix: String): Map<String, RemoteFile> {
+    override suspend fun manifest(prefix: String): Map<String, RemoteFile> = manifestWithDeletions(prefix).files
+
+    override suspend fun manifestWithDeletions(prefix: String): RemoteManifest {
         val u = url("manifest").newBuilder().addQueryParameter("prefix", prefix).build()
-        val files = send(get(u)) { decode<ManifestResponse>(it) }.files
-        return files.associate { f ->
-            val rel = f.path.substring(prefix.length.coerceAtMost(f.path.length))
-            rel to RemoteFile(rel, f.version, f.sha256, f.size, f.updatedAt, f.device)
+        val m = send(get(u)) { decode<ManifestResponse>(it) }
+        fun rel(path: String) = path.substring(prefix.length.coerceAtMost(path.length))
+        return RemoteManifest(
+            m.files.associate { f -> rel(f.path) to RemoteFile(rel(f.path), f.version, f.sha256, f.size, f.updatedAt, f.device) },
+            m.deleted.associate { d -> rel(d.path) to d.version },
+        )
+    }
+
+    /** `DELETE /api/files/{path}`。409 は [DeleteOutcome.Rejected]。まだ削除に対応していないサーバー（404・405）は Unsupported */
+    override suspend fun delete(path: String, baseVersion: Int): DeleteOutcome {
+        val req = Request.Builder().url(url("files", path)).header("If-Match", baseVersion.toString()).delete().build()
+        return try {
+            send(req) { }
+            DeleteOutcome.Ok
+        } catch (e: ApiException.Conflict409) {
+            DeleteOutcome.Rejected(e.serverVersion, e.serverSha256)
+        } catch (e: ApiException.Http) {
+            if (e.code == 404 || e.code == 405) DeleteOutcome.Unsupported else throw e
         }
     }
 

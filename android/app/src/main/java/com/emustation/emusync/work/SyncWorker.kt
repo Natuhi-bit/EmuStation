@@ -62,7 +62,10 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 Result.success(workDataOf(KEY_FINISH to true))
             }
             is FinishResult.Done -> {
-                val sum = syncSummary(ctx, r.result.uploaded.size, r.result.downloaded.size, r.result.conflicts.size, r.result.errors.size)
+                val sum = syncSummary(
+                    ctx, r.result.uploaded.size, r.result.downloaded.size, r.result.conflicts.size, r.result.errors.size,
+                    r.result.deletedLocal.size + r.result.deletedRemote.size,
+                )
                 if (r.result.conflicts.isEmpty()) {
                     Notifications.showFinished(ctx, targetName, ctx.getString(R.string.notif_finished, machine), sum)
                 } else {

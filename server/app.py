@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS versions (
     device TEXT NOT NULL,
     PRIMARY KEY (path, version)
 );
+CREATE TABLE IF NOT EXISTS deletions (
+    path TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    deleted_at REAL NOT NULL,
+    device TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS locks (
     target TEXT PRIMARY KEY,
     device TEXT NOT NULL,
@@ -192,7 +198,13 @@ def manifest(prefix: str = "", device: str = Depends(current_device)):
             "WHERE substr(path, 1, ?) = ? ORDER BY path",
             (len(prefix), prefix),
         ).fetchall()
-    return {"files": [dict(r) for r in rows]}
+        gone = conn.execute(
+            "SELECT path, version, deleted_at, device FROM deletions WHERE substr(path, 1, ?) = ? ORDER BY path",
+            (len(prefix), prefix),
+        ).fetchall()
+    # deleted：消したファイル（version は消したときの版）。アプリは、これがあるときだけ手元からも消す
+    # （サーバーにないだけなら、サーバーを戻した・別のサーバーにしたのかもしれないので、手元のものを送り直す）
+    return {"files": [dict(r) for r in rows], "deleted": [dict(r) for r in gone]}
 
 
 @app.get("/api/files/{path:path}")
@@ -327,6 +339,8 @@ def put_version(path: str, data: bytes, device: str, base_version: int | None) -
         try:
             row = conn.execute("SELECT version, sha256 FROM files WHERE path=?", (path,)).fetchone()
             current = row["version"] if row else 0
+            # 消したファイルを作り直すときは、版番号を履歴の続きにする（履歴の版とぶつからないように）
+            last = conn.execute("SELECT MAX(version) FROM versions WHERE path=?", (path,)).fetchone()[0] or 0
             if base_version is not None and current != base_version:
                 conn.execute("ROLLBACK")
                 raise HTTPException(
@@ -337,7 +351,7 @@ def put_version(path: str, data: bytes, device: str, base_version: int | None) -
             if row and row["sha256"] == sha:  # 内容が同じなら版を進めない
                 conn.execute("ROLLBACK")
                 return {"path": path, "version": current, "sha256": sha, "unchanged": True}
-            new_version = current + 1
+            new_version = max(current, last) + 1
             conn.execute(
                 "INSERT INTO files(path, version, sha256, size, updated_at, device) "
                 "VALUES(?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET "
@@ -350,6 +364,7 @@ def put_version(path: str, data: bytes, device: str, base_version: int | None) -
                 "VALUES(?,?,?,?,?,?)",
                 (path, new_version, sha, len(body), now, device),
             )
+            conn.execute("DELETE FROM deletions WHERE path=?", (path,))
             conn.execute(
                 "DELETE FROM versions WHERE path=? AND version <= ?",
                 (path, new_version - KEEP_VERSIONS),
@@ -361,6 +376,44 @@ def put_version(path: str, data: bytes, device: str, base_version: int | None) -
             conn.execute("ROLLBACK")
             raise
     return {"path": path, "version": new_version, "sha256": sha}
+
+
+@app.delete("/api/files/{path:path}")
+def delete_file(
+    path: str,
+    if_match: str = Header(..., description="手元の基準版番号"),
+    device: str = Depends(current_device),
+):
+    """
+    ファイルを消す（手元で消したセーブを、ほかの端末にも伝える）。消すのは今の版の印だけで、履歴の版は残す
+    （履歴から戻せる）。その間にほかの端末が更新していたら 409
+    """
+    check_path(path)
+    try:
+        base_version = int(if_match)
+    except ValueError:
+        raise HTTPException(400, "If-Match は版番号（整数）")
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT version, sha256 FROM files WHERE path=?", (path,)).fetchone()
+        if row is None:  # もう消えている（ほかの端末も消した）
+            conn.execute("ROLLBACK")
+            return {"path": path, "deleted": True, "already": True}
+        if row["version"] != base_version:
+            conn.execute("ROLLBACK")
+            raise HTTPException(
+                409,
+                {"message": "サーバー側が更新されています", "server_version": row["version"],
+                 "server_sha256": row["sha256"]},
+            )
+        conn.execute("DELETE FROM files WHERE path=?", (path,))
+        conn.execute(
+            "INSERT INTO deletions(path, version, deleted_at, device) VALUES(?,?,?,?) "
+            "ON CONFLICT(path) DO UPDATE SET version=excluded.version, deleted_at=excluded.deleted_at, device=excluded.device",
+            (path, base_version, time.time(), device),
+        )
+        conn.execute("COMMIT")
+    return {"path": path, "deleted": True, "version": base_version, "device": device}
 
 
 @app.get("/api/history/{path:path}")
@@ -396,14 +449,19 @@ def restore_version(path: str, version: int, device: str) -> dict:
             "SELECT sha256, size FROM versions WHERE path=? AND version=?", (path, req.version)
         ).fetchone()
         cur = conn.execute("SELECT version FROM files WHERE path=?", (path,)).fetchone()
-        if not old or not cur:
+        if not old:
             conn.execute("ROLLBACK")
             raise HTTPException(404, "その版はありません")
-        v = cur["version"] + 1
+        last = conn.execute("SELECT MAX(version) FROM versions WHERE path=?", (path,)).fetchone()[0] or 0
+        v = max(cur["version"] if cur else 0, last) + 1
+        # 消したファイルも戻せる（files の行を作り直す）
         conn.execute(
-            "UPDATE files SET version=?, sha256=?, size=?, updated_at=?, device=? WHERE path=?",
-            (v, old["sha256"], old["size"], now, f"{device}(restore v{req.version})", path),
+            "INSERT INTO files(path, version, sha256, size, updated_at, device) VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT(path) DO UPDATE SET version=excluded.version, sha256=excluded.sha256, "
+            "size=excluded.size, updated_at=excluded.updated_at, device=excluded.device",
+            (path, v, old["sha256"], old["size"], now, f"{device}(restore v{req.version})"),
         )
+        conn.execute("DELETE FROM deletions WHERE path=?", (path,))
         conn.execute(
             "INSERT INTO versions VALUES(?,?,?,?,?,?)",
             (path, v, old["sha256"], old["size"], now, f"{device}(restore v{req.version})"),

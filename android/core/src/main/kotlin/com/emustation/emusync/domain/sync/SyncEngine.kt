@@ -59,7 +59,18 @@ class SyncEngine(
     }
 
     /** 1 つのファイルの扱い（判定の結果） */
-    enum class Action { SAME, PUSH_NEW, PULL_NEW, UP, DOWN, CONFLICT, SAME_SAVE }
+    enum class Action {
+        SAME, PUSH_NEW, PULL_NEW, UP, DOWN, CONFLICT, SAME_SAVE,
+
+        /** ほかの端末で消された（手元は前回の同期から変わっていない）→ 手元も消す（backups に退避） */
+        DELETE_LOCAL,
+
+        /** 手元で消した（サーバーは前回の同期から変わっていない）→ サーバーからも消す（履歴は残る） */
+        DELETE_REMOTE,
+
+        /** 両方で消えている → 前回の同期の記録を消す */
+        FORGET,
+    }
 
     private inner class Run(
         val t: SyncTarget,
@@ -74,6 +85,11 @@ class SyncEngine(
 
         val uploaded = mutableListOf<String>()
         val downloaded = mutableListOf<String>()
+        val deletedLocal = mutableListOf<String>()
+
+        /** サーバーで消したファイルの印（相対パス → 消したときの版） */
+        var tombstones: Map<String, Int> = emptyMap()
+        val deletedRemote = mutableListOf<String>()
         val conflicts = mutableListOf<SyncConflict>()
         val errors = mutableListOf<SyncError>()
 
@@ -81,11 +97,13 @@ class SyncEngine(
 
         suspend fun execute(): SyncResult {
             val local = fs.scan(t)
-            val remoteFiles = remote.manifest(prefix)
+            val m = remote.manifestWithDeletions(prefix)
+            val remoteFiles = m.files
+            tombstones = m.deleted
             base += baseStore.load(t.name)
             val firstSync = base.isEmpty()
 
-            val all = local.keys + remoteFiles.keys
+            val all = local.keys + remoteFiles.keys + base.keys
             // only を指定したら、同じセーブのファイルまで広げる（セーブの一部だけを解決して中身が混ざらないように）
             val scope: Set<String>? = only?.let { o ->
                 val units = o.map(::unitOf).toSet()
@@ -94,12 +112,23 @@ class SyncEngine(
             val rels = all.filter { scope == null || it in scope }.sortedWith(CODE_POINT_ORDER)
             // 1. 判定（設計書 §4.2）
             val actions = rels.associateWith { classify(it, local[it], remoteFiles[it]) }
-            // 2. 競合のあるセーブの、片方だけ変わったファイルも競合にする（送受信すると、セーブの中身が混ざる）
+            // 2. 競合のあるセーブの、片方だけ変わったファイルも競合にする（送受信すると、セーブの中身が混ざる）。削除もしない
             val conflicted = actions.filterValues { it == Action.CONFLICT }.keys.map(::unitOf).toSet()
+            // 3. サーバーからの削除の安全策：同期するフォルダがない（SD カードが外れているなど）ときは消さない。
+            //    一度にたくさん消えている（6 件以上で、前回の同期の半分以上）ときは、設定の間違いかもしれないので消さずに知らせる
+            val deletions = actions.filterValues { it == Action.DELETE_REMOTE }.keys
+            val rootMissing = !fs.rootExists(t)
+            val tooMany = deletions.size > MASS_DELETE_MIN && deletions.size * 2 >= base.size
             for (rel in rels) {
                 try {
                     var a = actions.getValue(rel)
                     if ((a == Action.UP || a == Action.DOWN) && unitOf(rel) in conflicted) a = Action.SAME_SAVE
+                    if ((a == Action.DELETE_LOCAL || a == Action.DELETE_REMOTE) && unitOf(rel) in conflicted) continue
+                    if (a == Action.DELETE_REMOTE && rootMissing) continue
+                    if (a == Action.DELETE_REMOTE && tooMany && mode.push) {
+                        errors += SyncError(rel, "手元から一度にたくさんのファイル（${deletions.size} 件）が消えているので、サーバーからは消していません。セーブのフォルダの設定を確かめてください", null)
+                        continue
+                    }
                     act(rel, a, local[rel], remoteFiles[rel])
                 } catch (e: CancellationException) {
                     throw e
@@ -115,6 +144,8 @@ class SyncEngine(
                 uploaded.toList(), downloaded.toList(), conflicts.toList(), errors.toList(),
                 firstSync = firstSync,
                 scope = scope,
+                deletedLocal = deletedLocal.toList(),
+                deletedRemote = deletedRemote.toList(),
             )
         }
 
@@ -123,8 +154,15 @@ class SyncEngine(
             val b = base[rel]
             return when {
                 l != null && r != null && l == r.sha256 -> Action.SAME
-                r == null -> Action.PUSH_NEW // サーバーにない
-                l == null -> Action.PULL_NEW // 手元にない（削除は伝播しない）
+                l == null && r == null -> Action.FORGET // 両方で消えている（前回の同期の記録だけある）
+                // サーバーにない：初めて送る。ほかの端末で消された（サーバーに消した印があり、手元が前回の同期から変わって
+                // いなければ消す。変えていれば送る）。印がなければ（サーバーを戻した・別のサーバーにした）手元のものを送り直す
+                r == null -> {
+                    val gone = tombstones[rel]
+                    if (b != null && l == b.sha256 && gone != null && gone >= b.version) Action.DELETE_LOCAL else Action.PUSH_NEW
+                }
+                // 手元にない：初めて取る。前回の同期のあと手元で消した（サーバーが変わっていなければ消す。変わっていれば取る）
+                l == null -> if (b != null && r.sha256 == b.sha256) Action.DELETE_REMOTE else Action.PULL_NEW
                 else -> {
                     val localChanged = l != b?.sha256
                     val remoteChanged = b == null || r.sha256 != b.sha256
@@ -146,6 +184,41 @@ class SyncEngine(
                 Action.DOWN -> if (mode.pull) download(rel)
                 Action.CONFLICT -> conflict(rel, r!!, SyncConflict.Kind.BOTH_CHANGED)
                 Action.SAME_SAVE -> conflict(rel, r!!, SyncConflict.Kind.SAME_SAVE)
+                Action.DELETE_LOCAL -> if (mode.pull) deleteLocal(rel)
+                Action.DELETE_REMOTE -> if (mode.push) deleteRemote(rel, r!!)
+                Action.FORGET -> if (!dryRun) base.remove(rel)
+            }
+        }
+
+        /** ほかの端末で消されたファイルを、手元からも消す。消す前に backups に写す */
+        suspend fun deleteLocal(rel: String) {
+            if (dryRun) {
+                deletedLocal += rel
+                return
+            }
+            fs.copy(localPath(rel), joinPath(appDir, "backups/${t.name}/$stamp/$rel"))
+            fs.delete(localPath(rel))
+            fs.forgetHash(t, rel)
+            base.remove(rel)
+            deletedLocal += rel
+        }
+
+        /** 手元で消したファイルを、サーバーからも消す（サーバーの履歴には残る） */
+        suspend fun deleteRemote(rel: String, r: RemoteFile) {
+            if (dryRun) {
+                deletedRemote += rel
+                return
+            }
+            when (val o = remote.delete(prefix + rel, r.version)) {
+                DeleteOutcome.Ok -> {
+                    base.remove(rel)
+                    deletedRemote += rel
+                }
+                // 消す前に、ほかの端末が更新した。次の同期で取得する
+                is DeleteOutcome.Rejected -> conflicts += SyncConflict(
+                    rel, SyncConflict.Kind.UPLOAD_REJECTED, o.serverVersion, o.serverSha256, null,
+                )
+                DeleteOutcome.Unsupported -> Unit // サーバーがまだ削除に対応していない。記録は残し、あとでまた試す
             }
         }
 
@@ -219,6 +292,9 @@ class SyncEngine(
 
     companion object {
         private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+
+        /** これより多く（かつ前回の同期の半分以上）手元から消えていたら、サーバーからは消さない */
+        const val MASS_DELETE_MIN = 5
 
         /**
          * セーブ 1 本（中身が混ざってはいけないファイルのまとまり）。Python 版の unit_of と同じ。
