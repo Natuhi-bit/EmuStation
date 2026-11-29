@@ -114,21 +114,18 @@ class SyncEngine(
             val actions = rels.associateWith { classify(it, local[it], remoteFiles[it]) }
             // 2. 競合のあるセーブの、片方だけ変わったファイルも競合にする（送受信すると、セーブの中身が混ざる）。削除もしない
             val conflicted = actions.filterValues { it == Action.CONFLICT }.keys.map(::unitOf).toSet()
-            // 3. サーバーからの削除の安全策：同期するフォルダがない（SD カードが外れているなど）ときは消さない。
-            //    一度にたくさん消えている（6 件以上で、前回の同期の半分以上）ときは、設定の間違いかもしれないので消さずに知らせる
+            // 3. サーバーからの削除の安全策：同期するフォルダがない（SD カードが外れているなど）・手元にファイルが 1 つもない
+            //    （エミュを入れ直してフォルダが空になったなど）・一度にたくさん消えている（6 件以上で、前回の同期の半分以上。
+            //    設定の間違いなど）ときは、消したとは扱わず、手元にないファイルとして扱う（取得もする同期なら、サーバーから取り戻す）
             val deletions = actions.filterValues { it == Action.DELETE_REMOTE }.keys
-            val rootMissing = !fs.rootExists(t)
-            val tooMany = deletions.size > MASS_DELETE_MIN && deletions.size * 2 >= base.size
+            val blockDeletes = !fs.rootExists(t) || local.isEmpty() ||
+                (deletions.size > MASS_DELETE_MIN && deletions.size * 2 >= base.size)
             for (rel in rels) {
                 try {
                     var a = actions.getValue(rel)
                     if ((a == Action.UP || a == Action.DOWN) && unitOf(rel) in conflicted) a = Action.SAME_SAVE
                     if ((a == Action.DELETE_LOCAL || a == Action.DELETE_REMOTE) && unitOf(rel) in conflicted) continue
-                    if (a == Action.DELETE_REMOTE && rootMissing) continue
-                    if (a == Action.DELETE_REMOTE && tooMany && mode.push) {
-                        errors += SyncError(rel, "手元から一度にたくさんのファイル（${deletions.size} 件）が消えているので、サーバーからは消していません。セーブのフォルダの設定を確かめてください", null)
-                        continue
-                    }
+                    if (a == Action.DELETE_REMOTE && blockDeletes) a = Action.PULL_NEW
                     act(rel, a, local[rel], remoteFiles[rel])
                 } catch (e: CancellationException) {
                     throw e

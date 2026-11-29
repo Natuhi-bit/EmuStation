@@ -6160,20 +6160,24 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "X",
+"server": [
+"X",
 1
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"X",
+1
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -6197,63 +6201,58 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
+"downloaded": [
+"SAVE/f.bin"
 ],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+2
+],
+"base": [
+"W",
+2
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"X",
 1
 ],
+"base": [
+"X",
+1
+],
+"mode": "SYNC",
+"prefer": null,
+"dryRun": true,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
 "server": [
-"W",
-2
-],
-"base": [
-"X",
-1
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"mode": "SYNC",
-"prefer": null,
-"dryRun": true,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
-"server": [
 "X",
 1
 ],
@@ -6284,96 +6283,13 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
-"server": [
-"W",
-2
-],
-"base": [
-"X",
-1
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"mode": "SYNC",
-"prefer": "LOCAL",
-"dryRun": false,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-1
-],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
-"server": null,
-"base": null,
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"mode": "SYNC",
-"prefer": "LOCAL",
-"dryRun": false,
-"race": true,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-1
-],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -6402,21 +6318,103 @@
 ],
 "mode": "SYNC",
 "prefer": "LOCAL",
+"dryRun": false,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "X",
+"server": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"mode": "SYNC",
+"prefer": "LOCAL",
+"dryRun": false,
+"race": true,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+2
+],
+"base": [
+"W",
+2
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"mode": "SYNC",
+"prefer": "LOCAL",
 "dryRun": true,
 "race": false,
 "tomb": null
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "X",
@@ -6449,15 +6447,15 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -6490,99 +6488,16 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-1
-],
-"deletedLocal": [],
-"deletedRemote": [
+"downloaded": [
 "SAVE/f.bin"
 ],
-"local": null,
-"server": null,
-"base": null,
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"mode": "SYNC",
-"prefer": "REMOTE",
-"dryRun": false,
-"race": true,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-1
-],
-"deletedLocal": [],
-"deletedRemote": [],
-"local": null,
-"server": [
-"W",
-2
-],
-"base": [
-"X",
-1
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"mode": "SYNC",
-"prefer": "REMOTE",
-"dryRun": true,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
+"deletedRemote": [],
+"local": "X",
 "server": [
 "X",
 1
@@ -6608,21 +6523,103 @@
 ],
 "mode": "SYNC",
 "prefer": "REMOTE",
-"dryRun": true,
+"dryRun": false,
 "race": true,
 "tomb": null
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [
+"downloaded": [
 "SAVE/f.bin"
 ],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+2
+],
+"base": [
+"W",
+2
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"mode": "SYNC",
+"prefer": "REMOTE",
+"dryRun": true,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"mode": "SYNC",
+"prefer": "REMOTE",
+"dryRun": true,
+"race": true,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -6655,14 +6652,16 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "X",
 "server": [
 "X",
 1
@@ -6694,21 +6693,23 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "W",
 "server": [
 "W",
 2
 ],
 "base": [
-"X",
-1
+"W",
+2
 ],
 "conflictCopies": [],
 "backups": []
@@ -6733,7 +6734,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -6772,7 +6775,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -6811,7 +6816,91 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "X",
+"server": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"mode": "PULL",
+"prefer": "LOCAL",
+"dryRun": false,
+"race": true,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+2
+],
+"base": [
+"W",
+2
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"X",
+1
+],
+"base": [
+"X",
+1
+],
+"mode": "PULL",
+"prefer": "LOCAL",
+"dryRun": true,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -6844,91 +6933,15 @@
 ],
 "mode": "PULL",
 "prefer": "LOCAL",
-"dryRun": false,
-"race": true,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [],
-"local": null,
-"server": [
-"W",
-2
-],
-"base": [
-"X",
-1
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"mode": "PULL",
-"prefer": "LOCAL",
-"dryRun": true,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [],
-"local": null,
-"server": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"X",
-1
-],
-"base": [
-"X",
-1
-],
-"mode": "PULL",
-"prefer": "LOCAL",
 "dryRun": true,
 "race": true,
 "tomb": null
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -6967,14 +6980,16 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "X",
 "server": [
 "X",
 1
@@ -7006,21 +7021,23 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "W",
 "server": [
 "W",
 2
 ],
 "base": [
-"X",
-1
+"W",
+2
 ],
 "conflictCopies": [],
 "backups": []
@@ -7045,7 +7062,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -7084,7 +7103,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -7127,16 +7148,18 @@
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"X",
 1
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"X",
+1
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -7161,17 +7184,10 @@
 "expected": {
 "uploaded": [],
 "downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
-1
-],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -7212,9 +7228,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "X",
@@ -7253,9 +7267,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -7292,16 +7304,18 @@
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"X",
 1
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"X",
+1
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -7326,17 +7340,10 @@
 "expected": {
 "uploaded": [],
 "downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
-1
-],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -7377,9 +7384,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "X",
@@ -7418,9 +7423,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -7457,16 +7460,18 @@
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"X",
 1
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"X",
+1
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -7491,17 +7496,10 @@
 "expected": {
 "uploaded": [],
 "downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
-1
-],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -7542,9 +7540,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "X",
@@ -7583,9 +7579,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -11794,20 +11788,24 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "Y",
+"server": [
+"Y",
 2
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"Y",
+2
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -11831,63 +11829,58 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
+"downloaded": [
+"SAVE/f.bin"
 ],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+3
+],
+"base": [
+"W",
+3
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"Y",
 2
 ],
+"base": [
+"Y",
+2
+],
+"mode": "SYNC",
+"prefer": null,
+"dryRun": true,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
 "server": [
-"W",
-3
-],
-"base": [
-"Y",
-2
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"mode": "SYNC",
-"prefer": null,
-"dryRun": true,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
-"server": [
 "Y",
 2
 ],
@@ -11918,96 +11911,13 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
-"server": [
-"W",
-3
-],
-"base": [
-"Y",
-2
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"mode": "SYNC",
-"prefer": "LOCAL",
-"dryRun": false,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-2
-],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
-"server": null,
-"base": null,
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"mode": "SYNC",
-"prefer": "LOCAL",
-"dryRun": false,
-"race": true,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-2
-],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -12036,21 +11946,103 @@
 ],
 "mode": "SYNC",
 "prefer": "LOCAL",
+"dryRun": false,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "Y",
+"server": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"mode": "SYNC",
+"prefer": "LOCAL",
+"dryRun": false,
+"race": true,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+3
+],
+"base": [
+"W",
+3
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"mode": "SYNC",
+"prefer": "LOCAL",
 "dryRun": true,
 "race": false,
 "tomb": null
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "Y",
@@ -12083,15 +12075,15 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -12124,99 +12116,16 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-2
-],
-"deletedLocal": [],
-"deletedRemote": [
+"downloaded": [
 "SAVE/f.bin"
 ],
-"local": null,
-"server": null,
-"base": null,
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"mode": "SYNC",
-"prefer": "REMOTE",
-"dryRun": false,
-"race": true,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [
-2
-],
-"deletedLocal": [],
-"deletedRemote": [],
-"local": null,
-"server": [
-"W",
-3
-],
-"base": [
-"Y",
-2
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"mode": "SYNC",
-"prefer": "REMOTE",
-"dryRun": true,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
-"local": null,
+"deletedRemote": [],
+"local": "Y",
 "server": [
 "Y",
 2
@@ -12242,21 +12151,103 @@
 ],
 "mode": "SYNC",
 "prefer": "REMOTE",
-"dryRun": true,
+"dryRun": false,
 "race": true,
 "tomb": null
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [
+"downloaded": [
 "SAVE/f.bin"
 ],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+3
+],
+"base": [
+"W",
+3
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"mode": "SYNC",
+"prefer": "REMOTE",
+"dryRun": true,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"mode": "SYNC",
+"prefer": "REMOTE",
+"dryRun": true,
+"race": true,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -12289,14 +12280,16 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "Y",
 "server": [
 "Y",
 2
@@ -12328,21 +12321,23 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "W",
 "server": [
 "W",
 3
 ],
 "base": [
-"Y",
-2
+"W",
+3
 ],
 "conflictCopies": [],
 "backups": []
@@ -12367,7 +12362,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -12406,7 +12403,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -12445,7 +12444,91 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "Y",
+"server": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"mode": "PULL",
+"prefer": "LOCAL",
+"dryRun": false,
+"race": true,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
+"conflicts": [],
+"errors": 0,
+"uploadBaseVersions": [],
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": "W",
+"server": [
+"W",
+3
+],
+"base": [
+"W",
+3
+],
+"conflictCopies": [],
+"backups": []
+}
+},
+{
+"input": {
+"local": null,
+"remote": [
+"Y",
+2
+],
+"base": [
+"Y",
+2
+],
+"mode": "PULL",
+"prefer": "LOCAL",
+"dryRun": true,
+"race": false,
+"tomb": null
+},
+"expected": {
+"uploaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -12478,91 +12561,15 @@
 ],
 "mode": "PULL",
 "prefer": "LOCAL",
-"dryRun": false,
-"race": true,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [],
-"local": null,
-"server": [
-"W",
-3
-],
-"base": [
-"Y",
-2
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"mode": "PULL",
-"prefer": "LOCAL",
-"dryRun": true,
-"race": false,
-"tomb": null
-},
-"expected": {
-"uploaded": [],
-"downloaded": [],
-"conflicts": [],
-"errors": 0,
-"uploadBaseVersions": [],
-"deleteBaseVersions": [],
-"deletedLocal": [],
-"deletedRemote": [],
-"local": null,
-"server": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"conflictCopies": [],
-"backups": []
-}
-},
-{
-"input": {
-"local": null,
-"remote": [
-"Y",
-2
-],
-"base": [
-"Y",
-2
-],
-"mode": "PULL",
-"prefer": "LOCAL",
 "dryRun": true,
 "race": true,
 "tomb": null
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -12601,14 +12608,16 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "Y",
 "server": [
 "Y",
 2
@@ -12640,21 +12649,23 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
-"local": null,
+"local": "W",
 "server": [
 "W",
 3
 ],
 "base": [
-"Y",
-2
+"W",
+3
 ],
 "conflictCopies": [],
 "backups": []
@@ -12679,7 +12690,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -12718,7 +12731,9 @@
 },
 "expected": {
 "uploaded": [],
-"downloaded": [],
+"downloaded": [
+"SAVE/f.bin"
+],
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
@@ -12761,16 +12776,18 @@
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"Y",
 2
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"Y",
+2
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -12795,17 +12812,10 @@
 "expected": {
 "uploaded": [],
 "downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
-2
-],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -12846,9 +12856,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "Y",
@@ -12887,9 +12895,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -12926,16 +12932,18 @@
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"Y",
 2
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"Y",
+2
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -12960,17 +12968,10 @@
 "expected": {
 "uploaded": [],
 "downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
-2
-],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -13011,9 +13012,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "Y",
@@ -13052,9 +13051,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",
@@ -13091,16 +13088,18 @@
 "conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
+"deleteBaseVersions": [],
+"deletedLocal": [],
+"deletedRemote": [],
+"local": null,
+"server": [
+"Y",
 2
 ],
-"deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
+"base": [
+"Y",
+2
 ],
-"local": null,
-"server": null,
-"base": null,
 "conflictCopies": [],
 "backups": []
 }
@@ -13125,17 +13124,10 @@
 "expected": {
 "uploaded": [],
 "downloaded": [],
-"conflicts": [
-[
-"SAVE/f.bin",
-"UPLOAD_REJECTED"
-]
-],
+"conflicts": [],
 "errors": 0,
 "uploadBaseVersions": [],
-"deleteBaseVersions": [
-2
-],
+"deleteBaseVersions": [],
 "deletedLocal": [],
 "deletedRemote": [],
 "local": null,
@@ -13176,9 +13168,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "Y",
@@ -13217,9 +13207,7 @@
 "uploadBaseVersions": [],
 "deleteBaseVersions": [],
 "deletedLocal": [],
-"deletedRemote": [
-"SAVE/f.bin"
-],
+"deletedRemote": [],
 "local": null,
 "server": [
 "W",

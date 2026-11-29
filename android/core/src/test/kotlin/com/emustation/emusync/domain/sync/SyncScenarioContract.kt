@@ -100,6 +100,10 @@ abstract class SyncScenarioContract {
     @Test
     fun deletion_travelsBetweenDevices_andCanBeRestoredFromHistory() {
         initialState()
+        // 別のセーブも持っている（手元にファイルが 1 つもないときは消さない＝フォルダが空になったのかもしれない）
+        a.write("ULJM05801/DATA.BIN", "keep")
+        a.sync()
+        b.sync()
         // A がセーブ（2 つのファイル）を消した → サーバーからも消える
         a.file(data).delete()
         a.file(icon).delete()
@@ -112,6 +116,7 @@ abstract class SyncScenarioContract {
         assertFalse(b.file(data).exists())
         val backups = File(b.appDir, "backups").walkTopDown().filter { it.isFile }.map { it.readText() }.sorted().toList()
         assertEquals(listOf("A1", "icon"), backups)
+        assertEquals("keep", b.read("ULJM05801/DATA.BIN")) // ほかのセーブはそのまま
         // 落ち着いた
         assertTrue(a.sync().let { it.deletedRemote.isEmpty() && it.uploaded.isEmpty() })
         assertTrue(b.sync().let { it.deletedLocal.isEmpty() && it.downloaded.isEmpty() })

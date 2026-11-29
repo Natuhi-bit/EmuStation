@@ -194,6 +194,7 @@ class SyncEngineTest {
     @Test
     fun deletion_isPropagatedToServer_andHistoryIsKept() {
         local("f.bin", "x")
+        local("other.bin", "o") // 手元にファイルが 1 つもないときは消さない（フォルダが空になった）ので、もう 1 つ置く
         sync()
         File(root, "f.bin").delete()
         val r = sync()
@@ -202,6 +203,17 @@ class SyncEngineTest {
         assertEquals(mapOf("psp/f.bin" to 1), server.deletions.toMap()) // 消した印
         assertEquals(null, baseStore.data["psp"]!!["f.bin"])
         assertTrue(sync().let { it.uploaded.isEmpty() && it.downloaded.isEmpty() && it.deletedRemote.isEmpty() })
+    }
+
+    @Test
+    fun emptiedFolder_doesNotDeleteServerSaves() {
+        // エミュを入れ直してセーブのフォルダが空になった（PS2 のメモリーカード 2 枚）。サーバーからは消さず、取り戻す
+        local("Mcd001.ps2", "1"); local("Mcd002.ps2", "2")
+        sync()
+        File(root, "Mcd001.ps2").delete(); File(root, "Mcd002.ps2").delete()
+        val r = sync()
+        assertTrue(r.deletedRemote.isEmpty())
+        assertEquals(listOf("Mcd001.ps2", "Mcd002.ps2"), r.downloaded)
     }
 
     @Test
@@ -232,6 +244,7 @@ class SyncEngineTest {
     @Test
     fun modificationWinsOverDeletion() {
         local("f.bin", "x")
+        local("other.bin", "o")
         sync()
         // ほかの端末が消したが、手元では変えていた → 手元のものを送る
         runBlocking { server.client("other").delete("psp/f.bin", 1) }
@@ -249,21 +262,27 @@ class SyncEngineTest {
         for (i in 1..8) local("S$i/DATA.BIN", "$i")
         local("keep.bin", "k")
         sync()
-        // 一度にたくさん消えている（8 件。前回の 9 件の半分以上）→ サーバーからは消さずに知らせる
+        // 一度にたくさん消えている（8 件。前回の 9 件の半分以上。フォルダが空になったなど）→ サーバーからは消さない。
+        // 送信だけの同期（遊び終わり）は何もしない（失敗にもしない）。取得もする同期では、サーバーから取り戻す
         for (i in 1..8) File(root, "S$i/DATA.BIN").delete()
+        val push = sync(SyncMode.PUSH)
+        assertTrue(push.deletedRemote.isEmpty() && push.errors.isEmpty())
+        assertEquals(9, runBlocking { server.client("x").manifest("psp/") }.size)
         val r = sync()
         assertTrue(r.deletedRemote.isEmpty())
-        assertEquals(8, r.errors.size)
-        assertEquals(9, runBlocking { server.client("x").manifest("psp/") }.size)
+        assertEquals(8, r.downloaded.size)
+        assertEquals("1", File(root, "S1/DATA.BIN").readText())
         // 同期するフォルダごとない（SD カードが外れている）→ 何も消さない
         root.deleteRecursively()
-        val r2 = sync()
+        val r2 = sync(SyncMode.PUSH)
         assertTrue(r2.deletedRemote.isEmpty() && r2.errors.isEmpty())
+        assertEquals(9, runBlocking { server.client("x").manifest("psp/") }.size)
     }
 
     @Test
     fun deletion_unsupportedServer_keepsBaseAndRetriesLater() {
         local("f.bin", "x")
+        local("other.bin", "o")
         sync()
         File(root, "f.bin").delete()
         server.deleteUnsupported = true

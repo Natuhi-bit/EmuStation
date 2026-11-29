@@ -366,22 +366,20 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
     actions = {rel: classify(rel) for rel in rels}
     # 競合のあるセーブ（unit_of）の、片方だけ変わったファイルも競合にする（送受信すると、セーブの中身が混ざる）。削除もしない
     conflicted = {unit_of(rel) for rel, a in actions.items() if a == "conflict"}
-    # サーバーからの削除の安全策：同期するフォルダがない・一度にたくさん消えているときは消さない
+    # サーバーからの削除の安全策：同期するフォルダがない・手元にファイルが 1 つもない・一度にたくさん（6 件以上で前回の半分以上）
+    # 消えているときは消さない
     deletions = [rel for rel, a in actions.items() if a == "delete_remote"]
-    root_missing = not t.root.is_dir()
-    too_many = len(deletions) > MASS_DELETE_MIN and len(deletions) * 2 >= len(state.data)
+    # 消したとは扱わず、手元にないファイルとして扱う（取得もする同期なら、サーバーから取り戻す）
+    block_deletes = (not t.root.is_dir()) or not local or (
+        len(deletions) > MASS_DELETE_MIN and len(deletions) * 2 >= len(state.data))
     for rel in rels:
         try:
             a = actions[rel]
             r = remote.get(rel)
             if a in ("delete_local", "delete_remote") and unit_of(rel) in conflicted:
                 continue
-            if a == "delete_remote" and root_missing:
-                continue
-            if a == "delete_remote" and too_many and do_push:
-                res.errors.append(f"{rel}: 手元から一度にたくさんのファイル（{len(deletions)} 件）が消えているので、"
-                                  "サーバーからは消していません。セーブのフォルダの設定を確かめてください")
-                continue
+            if a == "delete_remote" and block_deletes:
+                a = "pull_new"
             if a in ("up", "down") and unit_of(rel) in conflicted:
                 conflict(rel, r, same_save=True)
             elif a == "forget":
