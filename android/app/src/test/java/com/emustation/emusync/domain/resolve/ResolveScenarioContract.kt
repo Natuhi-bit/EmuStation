@@ -109,6 +109,29 @@ abstract class ResolveScenarioContract {
     }
 
     @Test
+    fun conflictInOneSave_holdsItsOtherFiles_andResolvingOneResolvesTheSave() {
+        // 同じセーブ（ULJM05800）の 2 つのファイル。DATA.BIN は両方で、PARAM.SFO は B だけが変えた
+        val data = "ULJM05800/DATA.BIN"
+        val param = "ULJM05800/PARAM.SFO"
+        a.write(data, "d0"); a.write(param, "p0")
+        a.sync(); b.sync()
+        a.write(data, "A data")
+        b.write(data, "B data"); b.write(param, "B param")
+        b.sync()
+        val r = a.sync().result
+        assertEquals(listOf(data to "BOTH_CHANGED", param to "SAME_SAVE"), r.conflicts.map { it.rel to it.kind.name })
+        assertEquals("p0", a.read(param)) // B の PARAM.SFO だけを取って、中身が混ざることはない
+        assertEquals(listOf(data, param), a.conflicts().map { it.rel })
+
+        // DATA.BIN を「サーバー版を使う」→ セーブ全体が B のものになり、競合の記録も両方消える
+        val res = a.resolve(listOf(data), Prefer.REMOTE) as SyncOutcome.Done
+        assertEquals(listOf(data, param), res.result.downloaded)
+        assertEquals("B data", a.read(data))
+        assertEquals("B param", a.read(param))
+        assertEquals(emptyList<Any>(), a.conflicts())
+    }
+
+    @Test
     fun resolvePerFile_keepLocalForOne_useRemoteForOther() {
         twoConflicts()
         val copies = a.conflicts().map { File(it.savedCopyPath!!) }

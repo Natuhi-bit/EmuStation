@@ -88,7 +88,7 @@ class SyncRepository(
                     mutexes = mutexes,
                 )
                 val r = engine.sync(target.toSyncTarget(), mode, prefer, dryRun, only)
-                if (!dryRun) recordConflicts(target.name, r, only)
+                if (!dryRun) recordConflicts(target.name, r, r.scope ?: only)
                 SyncOutcome.Done(r.copy(errors = r.errors.map { it.copy(message = describeFileError(it)) }))
             }
         } catch (e: CancellationException) {

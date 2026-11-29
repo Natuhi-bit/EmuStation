@@ -161,6 +161,9 @@ private fun ConflictCard(item: ConflictItem, state: ConflictUiState, actions: Co
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+            if (item.entity.kind == SyncConflict.Kind.SAME_SAVE.name) {
+                Text(stringResource(R.string.conflict_kind_same_save), style = MaterialTheme.typography.bodySmall)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Side(Modifier.weight(1f), stringResource(R.string.conflict_local)) {
                     val l = item.local

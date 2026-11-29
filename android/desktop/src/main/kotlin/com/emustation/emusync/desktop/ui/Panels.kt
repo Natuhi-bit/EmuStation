@@ -701,7 +701,8 @@ fun ConflictsPanel(app: AppController, target: String, onClose: () -> Unit) {
             Note("競合はありません")
             return@PanelScaffold
         }
-        Note("手元とサーバーの両方で変わったファイルです。どちらを残すか選んでください（サーバーの版は履歴に残ります。サーバー版を使うと、手元の版は backups に退避します）")
+        Note("手元とサーバーの両方で変わったファイルです。どちらを残すか選んでください（サーバーの版は履歴に残ります。サーバー版を使うと、手元の版は backups に退避します）。" +
+            "同じセーブ（フォルダ）のファイルは、まとめて同じ側にそろえます")
         if (conflicts.size > 1) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { resolve(conflicts.map { it.rel }, Prefer.LOCAL) }, modifier = Modifier.focusRing()) { Text("すべて手元を残す") }
@@ -713,6 +714,9 @@ fun ConflictsPanel(app: AppController, target: String, onClose: () -> Unit) {
             val s = server[cf.rel]
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0x22FFFFFF)).padding(12.dp)) {
                 Text(cf.rel, color = XmbText.primary, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                if (cf.kind == com.emustation.emusync.domain.sync.SyncConflict.Kind.SAME_SAVE.name) {
+                    Note("片方だけ変わりましたが、同じセーブのほかのファイルが競合したので、中身が混ざらないように止めました")
+                }
                 Spacer(Modifier.size(6.dp))
                 Row {
                     Column(Modifier.weight(1f)) {

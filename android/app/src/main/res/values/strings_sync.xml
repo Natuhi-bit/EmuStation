@@ -172,10 +172,11 @@
     <string name="loading">読み込んでいます…</string>
     <string name="conflict_title">%1$s の競合</string>
     <string name="conflict_none">競合はありません</string>
-    <string name="conflict_help">手元とサーバーの両方で変わったファイルです。どちらを残すかを選んでください。決められないときは、そのままにしておけます（何も上書きしません）</string>
+    <string name="conflict_help">手元とサーバーの両方で変わったファイルです。どちらを残すかを選んでください。同じセーブ（フォルダ）のファイルは、まとめて同じ側にそろえます。決められないときは、そのままにしておけます（何も上書きしません）</string>
     <string name="conflict_playing">この端末でプレイ中のため、サーバー版は使えません。エミュを終了して「送信して終了」を押してから選んでください</string>
     <string name="conflict_bulk">%1$d 件まとめて</string>
     <string name="conflict_kind_rejected">送信中に他の端末が更新しました</string>
+    <string name="conflict_kind_same_save">このファイルは片方だけ変わりましたが、同じセーブのほかのファイルが競合したので、セーブの中身が混ざらないように止めました</string>
     <string name="conflict_local">手元</string>
     <string name="conflict_local_missing">ありません</string>
     <string name="conflict_server">サーバー</string>

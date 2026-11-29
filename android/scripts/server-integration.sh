@@ -79,7 +79,7 @@ PY
 
 echo "== サーバー起動中"
 EMUSYNC_IT_DOWN=0 run_tests
-check ServerIntegrationTest=5 RealServerScenarioTest=7 PythonInteropTest=4 RealServerPlayTest=14 RealServerResolveTest=7 AppMonkeyTest=2
+check ServerIntegrationTest=5 RealServerScenarioTest=7 PythonInteropTest=4 RealServerPlayTest=14 RealServerResolveTest=8 AppMonkeyTest=2
 
 echo "== サーバー停止後"
 kill "$SERVER_PID"; wait "$SERVER_PID" 2>/dev/null || true; SERVER_PID=

@@ -57,7 +57,7 @@ class SyncService(
                 val api = api() ?: return@run SyncOutcome.Failed("サーバーが設定されていません")
                 val engine = SyncEngine(api, JavaLocalFs(JsonHashCache(root)), JsonBaseStateStore(root), root.path, mutexes = mutexes)
                 val r = engine.sync(syncTarget(target), mode, prefer, dryRun, only)
-                if (!dryRun) records.recordConflicts(target, r.conflicts, only, clock())
+                if (!dryRun) records.recordConflicts(target, r.conflicts, r.scope ?: only, clock())
                 SyncOutcome.Done(r.copy(errors = r.errors.map { e -> e.copy(message = e.cause?.let(Messages::connection) ?: e.message) }))
             }
         } catch (e: CancellationException) {

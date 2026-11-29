@@ -58,6 +58,9 @@ class SyncEngine(
         withContext(io) { Run(target, mode, prefer, dryRun, only).execute() }
     }
 
+    /** 1 つのファイルの扱い（判定の結果） */
+    enum class Action { SAME, PUSH_NEW, PULL_NEW, UP, DOWN, CONFLICT, SAME_SAVE }
+
     private inner class Run(
         val t: SyncTarget,
         val mode: SyncMode,
@@ -82,10 +85,22 @@ class SyncEngine(
             base += baseStore.load(t.name)
             val firstSync = base.isEmpty()
 
-            val rels = (local.keys + remoteFiles.keys).filter { only == null || it in only }
-            for (rel in rels.sortedWith(CODE_POINT_ORDER)) {
+            val all = local.keys + remoteFiles.keys
+            // only を指定したら、同じセーブのファイルまで広げる（セーブの一部だけを解決して中身が混ざらないように）
+            val scope: Set<String>? = only?.let { o ->
+                val units = o.map(::unitOf).toSet()
+                all.filter { it in o || unitOf(it) in units }.toSet() + o
+            }
+            val rels = all.filter { scope == null || it in scope }.sortedWith(CODE_POINT_ORDER)
+            // 1. 判定（設計書 §4.2）
+            val actions = rels.associateWith { classify(it, local[it], remoteFiles[it]) }
+            // 2. 競合のあるセーブの、片方だけ変わったファイルも競合にする（送受信すると、セーブの中身が混ざる）
+            val conflicted = actions.filterValues { it == Action.CONFLICT }.keys.map(::unitOf).toSet()
+            for (rel in rels) {
                 try {
-                    decide(rel, local[rel], remoteFiles[rel])
+                    var a = actions.getValue(rel)
+                    if ((a == Action.UP || a == Action.DOWN) && unitOf(rel) in conflicted) a = Action.SAME_SAVE
+                    act(rel, a, local[rel], remoteFiles[rel])
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -99,28 +114,38 @@ class SyncEngine(
                 t.name, mode, prefer, dryRun,
                 uploaded.toList(), downloaded.toList(), conflicts.toList(), errors.toList(),
                 firstSync = firstSync,
+                scope = scope,
             )
         }
 
         /** 設計書 §4.2 の判定 */
-        suspend fun decide(rel: String, l: String?, r: RemoteFile?) {
+        fun classify(rel: String, l: String?, r: RemoteFile?): Action {
             val b = base[rel]
-            when {
-                l != null && r != null && l == r.sha256 ->
-                    base[rel] = BaseEntry(r.sha256, r.version) // 一致。記録だけ更新する
-                r == null -> if (mode.push) upload(rel, 0) // サーバーにない
-                l == null -> if (mode.pull) download(rel) // 手元にない（削除は伝播しない）
+            return when {
+                l != null && r != null && l == r.sha256 -> Action.SAME
+                r == null -> Action.PUSH_NEW // サーバーにない
+                l == null -> Action.PULL_NEW // 手元にない（削除は伝播しない）
                 else -> {
                     val localChanged = l != b?.sha256
                     val remoteChanged = b == null || r.sha256 != b.sha256
-                    if (localChanged && !remoteChanged) {
-                        if (mode.push) upload(rel, r.version)
-                    } else if (remoteChanged && !localChanged) {
-                        if (mode.pull) download(rel)
-                    } else {
-                        conflict(rel, r) // 両方変化、または初回で内容が違う
+                    when {
+                        localChanged && !remoteChanged -> Action.UP
+                        remoteChanged && !localChanged -> Action.DOWN
+                        else -> Action.CONFLICT // 両方変化、または初回で内容が違う
                     }
                 }
+            }
+        }
+
+        suspend fun act(rel: String, a: Action, l: String?, r: RemoteFile?) {
+            when (a) {
+                Action.SAME -> base[rel] = BaseEntry(r!!.sha256, r.version) // 一致。記録だけ更新する
+                Action.PUSH_NEW -> if (mode.push) upload(rel, 0)
+                Action.PULL_NEW -> if (mode.pull) download(rel)
+                Action.UP -> if (mode.push) upload(rel, r!!.version)
+                Action.DOWN -> if (mode.pull) download(rel)
+                Action.CONFLICT -> conflict(rel, r!!, SyncConflict.Kind.BOTH_CHANGED)
+                Action.SAME_SAVE -> conflict(rel, r!!, SyncConflict.Kind.SAME_SAVE)
             }
         }
 
@@ -156,7 +181,7 @@ class SyncEngine(
         }
 
         /** 設計書 §4.4 */
-        suspend fun conflict(rel: String, r: RemoteFile) {
+        suspend fun conflict(rel: String, r: RemoteFile, kind: SyncConflict.Kind) {
             if (prefer == Prefer.LOCAL && mode.push) {
                 upload(rel, r.version) // サーバーの旧版は履歴に残るので失われない
             } else if (prefer == Prefer.REMOTE && mode.pull) {
@@ -166,7 +191,7 @@ class SyncEngine(
                 download(rel)
             } else {
                 if (dryRun) {
-                    conflicts += SyncConflict(rel, SyncConflict.Kind.BOTH_CHANGED, r.version, r.sha256, null)
+                    conflicts += SyncConflict(rel, kind, r.version, r.sha256, null)
                     return
                 }
                 // 何も上書きしない。サーバー版を conflicts/ に保存する。
@@ -175,7 +200,7 @@ class SyncEngine(
                 val d = writeAtomic(staging) { out -> remote.download(prefix + rel, out) }
                 val dst = joinPath(appDir, "conflicts/${t.name}/$rel.server-v${d.version}")
                 fs.move(staging, dst)
-                conflicts += SyncConflict(rel, SyncConflict.Kind.BOTH_CHANGED, d.version, d.sha256, dst)
+                conflicts += SyncConflict(rel, kind, d.version, d.sha256, dst)
             }
         }
 
@@ -194,6 +219,21 @@ class SyncEngine(
 
     companion object {
         private val STAMP: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+
+        /**
+         * セーブ 1 本（中身が混ざってはいけないファイルのまとまり）。Python 版の unit_of と同じ。
+         * - フォルダの中のファイルは、いちばん上のフォルダ（PSP・PS3・Vita のセーブのフォルダ、Wii のタイトル）
+         * - 3DS の title/…/… と extdata/…/… は 3 段目まで（ゲームごと）
+         * - いちばん上のファイル（PS2 のメモリーカード、DS の .sav）は、そのファイルだけ
+         */
+        fun unitOf(rel: String): String {
+            val parts = rel.split('/')
+            return when {
+                parts.size >= 4 && (parts[0] == "title" || parts[0] == "extdata") -> parts.take(3).joinToString("/")
+                parts.size >= 2 -> parts[0]
+                else -> rel
+            }
+        }
 
         /** Python の文字列比較（コードポイント順）と同じ並び */
         val CODE_POINT_ORDER = Comparator<String> { a, b ->

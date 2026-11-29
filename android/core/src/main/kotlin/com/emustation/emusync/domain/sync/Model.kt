@@ -78,6 +78,12 @@ data class SyncConflict(
 
         /** 送信中に他の端末が更新した（409）。再同期が必要 */
         UPLOAD_REJECTED,
+
+        /**
+         * このファイルは片方だけ変わったが、同じセーブ（[SyncEngine.unitOf]）のほかのファイルが競合したので、
+         * セーブの中身が混ざらないように、まとめて止めた
+         */
+        SAME_SAVE,
     }
 }
 
@@ -99,6 +105,11 @@ data class SyncResult(
      * 「サーバーのセーブを使う」をすすめる
      */
     val firstSync: Boolean = false,
+    /**
+     * [SyncEngine.sync] の only を指定したとき、実際に扱った相対パス（同じセーブのファイルまで広げたもの）。
+     * 競合の記録はこの範囲で置き換える。only を指定しなければ null
+     */
+    val scope: Set<String>? = null,
 ) {
     val isClean: Boolean get() = conflicts.isEmpty() && errors.isEmpty()
     val hasChanges: Boolean

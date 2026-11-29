@@ -83,6 +83,72 @@ class SyncEngineTest {
     }
 
     @Test
+    fun unitOf_saveFolders() {
+        assertEquals("ULJM05800", SyncEngine.unitOf("ULJM05800/DATA.BIN"))
+        assertEquals("BLJM60051-SAVE", SyncEngine.unitOf("BLJM60051-SAVE/sub/x.dat"))
+        assertEquals("Mcd001.ps2", SyncEngine.unitOf("Mcd001.ps2"))
+        assertEquals("title/00040000/00030700", SyncEngine.unitOf("title/00040000/00030700/data/00000001.sav"))
+        assertEquals("extdata/00000000/00000898", SyncEngine.unitOf("extdata/00000000/00000898/user/a.dat"))
+        assertEquals("title", SyncEngine.unitOf("title/x.bin"))
+    }
+
+    /** 2 つのファイルでできたセーブ S1。前回の同期のあと、DATA.BIN は両方で、PARAM.SFO はサーバーだけで変わった */
+    private fun mixedSave() {
+        local("S1/DATA.BIN", "d0"); local("S1/PARAM.SFO", "p0"); local("S2/DATA.BIN", "x0")
+        sync()
+        local("S1/DATA.BIN", "d-local")
+        remote("S1/DATA.BIN", "d-server", 2)
+        remote("S1/PARAM.SFO", "p-server", 2)
+        remote("S2/DATA.BIN", "x-server", 2) // 別のセーブ
+    }
+
+    @Test
+    fun conflictInASave_holdsTheOtherFilesOfThatSave() {
+        mixedSave()
+        val r = sync()
+        assertEquals(
+            listOf("S1/DATA.BIN" to SyncConflict.Kind.BOTH_CHANGED, "S1/PARAM.SFO" to SyncConflict.Kind.SAME_SAVE),
+            r.conflicts.map { it.rel to it.kind },
+        )
+        assertEquals(listOf("S2/DATA.BIN"), r.downloaded) // 別のセーブは今までどおり
+        assertEquals("p0", File(root, "S1/PARAM.SFO").readText()) // 混ざらない（サーバーの PARAM.SFO を取らない）
+    }
+
+    @Test
+    fun resolvingOneFile_resolvesTheWholeSave_local() {
+        mixedSave()
+        sync()
+        val r = runBlocking { engine().sync(target, SyncMode.SYNC, Prefer.LOCAL, only = setOf("S1/DATA.BIN")) }
+        assertEquals(setOf("S1/DATA.BIN", "S1/PARAM.SFO"), r.scope)
+        assertEquals(listOf("S1/DATA.BIN", "S1/PARAM.SFO"), r.uploaded) // セーブ全体を手元のものに
+        assertEquals("p0", String(server.get("psp/S1/PARAM.SFO")!!.data))
+        assertTrue(r.conflicts.isEmpty())
+    }
+
+    @Test
+    fun resolvingOneFile_resolvesTheWholeSave_remote() {
+        mixedSave()
+        sync()
+        val r = runBlocking { engine().sync(target, SyncMode.SYNC, Prefer.REMOTE, only = setOf("S1/DATA.BIN")) }
+        assertEquals(listOf("S1/DATA.BIN", "S1/PARAM.SFO"), r.downloaded) // セーブ全体をサーバーのものに
+        assertEquals("d-server", File(root, "S1/DATA.BIN").readText())
+        assertEquals("p-server", File(root, "S1/PARAM.SFO").readText())
+        assertTrue(r.scope!!.none { it.startsWith("S2/") }) // ほかのセーブには触れない（S2 は前の同期で取得済み）
+    }
+
+    @Test
+    fun threeDsGames_areSeparateSaves() {
+        local("title/00040000/AAAA/data/a.sav", "a0"); local("title/00040000/BBBB/data/b.sav", "b0")
+        sync()
+        local("title/00040000/AAAA/data/a.sav", "a-local")
+        remote("title/00040000/AAAA/data/a.sav", "a-server", 2)
+        remote("title/00040000/BBBB/data/b.sav", "b-server", 2)
+        val r = sync()
+        assertEquals(listOf("title/00040000/AAAA/data/a.sav"), r.conflicts.map { it.rel })
+        assertEquals(listOf("title/00040000/BBBB/data/b.sav"), r.downloaded) // ほかのゲームは止めない
+    }
+
+    @Test
     fun firstSync_isMarkedOnlyOnce() {
         local("a.bin", "a")
         assertTrue(sync().firstSync) // 前回の同期の記録がない

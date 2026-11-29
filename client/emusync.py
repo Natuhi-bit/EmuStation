@@ -218,6 +218,20 @@ class Result:
     errors: list[str] = field(default_factory=list)
 
 
+def unit_of(rel: str) -> str:
+    """
+    セーブ 1 本（中身が混ざってはいけないファイルのまとまり）。Android・Windows 版の SyncEngine.unitOf と同じ。
+    フォルダの中のファイルはいちばん上のフォルダ、3DS の title/…/… と extdata/…/… は 3 段目まで、
+    いちばん上のファイル（PS2 のメモリーカードなど）はそのファイルだけ
+    """
+    parts = rel.split("/")
+    if len(parts) >= 4 and parts[0] in ("title", "extdata"):
+        return "/".join(parts[:3])
+    if len(parts) >= 2:
+        return parts[0]
+    return rel
+
+
 def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
                 prefer: str | None = None, dry_run=False) -> Result:
     res = Result()
@@ -258,7 +272,7 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
         state.data[rel] = {"sha256": j["sha256"], "version": j["version"]}
         res.uploaded.append(rel)
 
-    def conflict(rel: str, r: dict) -> None:
+    def conflict(rel: str, r: dict, same_save: bool = False) -> None:
         if prefer == "local" and do_push:
             do_upload(rel, r["version"])          # サーバーには履歴が残るので失われない
         elif prefer == "remote" and do_pull:
@@ -271,33 +285,49 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
                 dst = cfg.state_dir / "conflicts" / t.name / f"{rel}.server-v{ver}"
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(data)
-            res.conflicts.append(rel)
+            res.conflicts.append(f"{rel}（同じセーブのほかのファイルが競合）" if same_save else rel)
 
-    for rel in sorted(set(local) | set(remote)):
+    def classify(rel: str) -> str:
+        l_sha = local.get(rel)
+        r = remote.get(rel)
+        b = state.data.get(rel)
+        b_sha = b["sha256"] if b else None
+        if l_sha and r and l_sha == r["sha256"]:
+            return "same"
+        if r is None:                                       # サーバーに無い
+            return "push_new"
+        if l_sha is None:                                   # 手元に無い
+            return "pull_new"
+        local_changed = l_sha != b_sha
+        remote_changed = b is None or r["sha256"] != b_sha
+        if local_changed and not remote_changed:
+            return "up"
+        if remote_changed and not local_changed:
+            return "down"
+        return "conflict"                                   # 両方変化、または初回で内容が違う
+
+    rels = sorted(set(local) | set(remote))
+    actions = {rel: classify(rel) for rel in rels}
+    # 競合のあるセーブ（unit_of）の、片方だけ変わったファイルも競合にする（送受信すると、セーブの中身が混ざる）
+    conflicted = {unit_of(rel) for rel, a in actions.items() if a == "conflict"}
+    for rel in rels:
         try:
-            l_sha = local.get(rel)
+            a = actions[rel]
             r = remote.get(rel)
-            b = state.data.get(rel)
-            b_sha = b["sha256"] if b else None
-
-            if l_sha and r and l_sha == r["sha256"]:
+            if a in ("up", "down") and unit_of(rel) in conflicted:
+                conflict(rel, r, same_save=True)
+            elif a == "same":
                 state.data[rel] = {"sha256": r["sha256"], "version": r["version"]}
-                continue
-            if r is None:                                   # サーバーに無い
+            elif a == "push_new":
                 if do_push:
                     do_upload(rel, 0)
-                continue
-            if l_sha is None:                               # 手元に無い
+            elif a == "pull_new":
                 if do_pull:
                     do_download(rel, r)
-                continue
-
-            local_changed = l_sha != b_sha
-            remote_changed = b is None or r["sha256"] != b_sha
-            if local_changed and not remote_changed:
+            elif a == "up":
                 if do_push:
                     do_upload(rel, r["version"])
-            elif remote_changed and not local_changed:
+            elif a == "down":
                 if do_pull:
                     do_download(rel, r)
             else:
