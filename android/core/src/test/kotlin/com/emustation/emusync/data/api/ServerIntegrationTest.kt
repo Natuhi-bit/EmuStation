@@ -117,4 +117,20 @@ class ServerIntegrationTest {
             assertEquals(404, e.code)
         }
     }
+
+    @Test
+    fun largeFile_travelsCompressed_andArrivesIntact() = runTest {
+        assumeTrue(url != null && !down)
+        // メモリーカードのように大半が空きのファイル。送信は gzip、受信も gzip（OkHttp が展開する）
+        val data = ByteArray(3_000_000) { if (it % 4096 == 0) (it / 4096).toByte() else 0xFF.toByte() }
+        val sha = com.emustation.emusync.testing.sha256(data)
+        val path = "it-gzip/Mcd${System.nanoTime()}.ps2"
+        val a = api(token)
+        val up = a.upload(path, com.emustation.emusync.domain.sync.UploadContent(data.size.toLong(), sha) { data.inputStream() }, 0)
+        assertEquals(sha, (up as com.emustation.emusync.domain.sync.UploadOutcome.Ok).sha256)
+        val out = java.io.ByteArrayOutputStream()
+        val d = a.download(path, out)
+        assertEquals(sha, d.sha256)
+        org.junit.Assert.assertArrayEquals(data, out.toByteArray())
+    }
 }

@@ -22,6 +22,7 @@ import secrets
 import sqlite3
 import sys
 import time
+import zlib
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Annotated
@@ -140,6 +141,28 @@ async def lifespan(_app):
 app = FastAPI(title="emusync", lifespan=lifespan)
 
 
+class FileGZip:
+    """
+    セーブのファイルの受信（GET /api/files/…）だけ、gzip で圧縮して返す（クライアントが Accept-Encoding: gzip のとき）。
+    PS2 のメモリーカード（8MB）などは大半が空き領域なので、通信量が大きく減る。管理画面のバックアップの zip など、
+    圧縮済みのものまで圧縮し直さないように、ほかのパスには使わない
+    """
+
+    def __init__(self, inner):
+        from starlette.middleware.gzip import GZipMiddleware
+        self.inner = inner
+        self.gzip = GZipMiddleware(inner, minimum_size=1024, compresslevel=6)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope.get("method") == "GET" and scope.get("path", "").startswith("/api/files/"):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.inner(scope, receive, send)
+
+
+app.add_middleware(FileGZip)
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error(_request: Request, exc: RequestValidationError):
     """
@@ -209,13 +232,36 @@ async def put_file(
     except ValueError:
         raise HTTPException(400, "If-Match は版番号（整数）")
 
-    body = await request.body()
-    if len(body) > MAX_BYTES:
+    raw = await request.body()
+    if len(raw) > MAX_BYTES:
         raise HTTPException(413, "大きすぎます")
+    body = decode_upload(raw, request.headers.get("content-encoding", ""))
     sha = hashlib.sha256(body).hexdigest()
     if sha != x_sha256.lower():
         raise HTTPException(400, "転送中に内容が壊れました（ハッシュ不一致）")
     return put_version(path, body, device, base_version)
+
+
+def decode_upload(raw: bytes, encoding: str) -> bytes:
+    """
+    送られてきた中身。アプリは gzip で圧縮して送る（Content-Encoding: gzip。X-SHA256 は圧縮前の中身のもの）。
+    展開すると極端に大きくなるもの（圧縮爆弾）は、MAX_BYTES を超えたところで断る
+    """
+    enc = encoding.strip().lower()
+    if enc in ("", "identity"):
+        return raw
+    if enc != "gzip":
+        raise HTTPException(415, f"この圧縮には対応していません: {encoding}")
+    d = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        body = d.decompress(raw, MAX_BYTES + 1)
+    except zlib.error:
+        raise HTTPException(400, "圧縮された中身が壊れています")
+    if len(body) > MAX_BYTES or d.unconsumed_tail:
+        raise HTTPException(413, "大きすぎます")
+    if not d.eof:
+        raise HTTPException(400, "圧縮された中身が途中で切れています")
+    return body
 
 
 def write_blob(data: bytes) -> str:

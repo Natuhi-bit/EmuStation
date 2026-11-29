@@ -33,6 +33,7 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
+import okio.buffer
 import okio.source
 import java.io.IOException
 import java.io.OutputStream
@@ -168,18 +169,31 @@ class EmusyncApi(
     }
 
     /** `PUT /api/files/{path}`（楽観ロック）。409 は [UploadOutcome.Rejected] で返す */
+    /**
+     * gzip で圧縮して送るか。古いサーバー（圧縮に対応していない）は、圧縮したままの中身でハッシュを確かめて
+     * 400 を返すので、そのあとはこの接続では圧縮しない
+     */
+    @Volatile
+    private var gzipUploads = true
+
     override suspend fun upload(path: String, content: UploadContent, baseVersion: Int): UploadOutcome {
+        val gzip = gzipUploads && content.size >= GZIP_MIN_BYTES
         val req = Request.Builder()
             .url(url("files", path))
             .header("If-Match", baseVersion.toString())
             .header("X-SHA256", content.sha256)
-            .put(StreamBody(content))
+            .apply { if (gzip) header("Content-Encoding", "gzip") }
+            .put(if (gzip) GzipBody(content) else StreamBody(content))
             .build()
         return try {
             val r = send(req) { decode<UploadResponse>(it) }
             UploadOutcome.Ok(r.version, r.sha256, r.unchanged)
         } catch (e: ApiException.Conflict409) {
             UploadOutcome.Rejected(e.serverVersion, e.serverSha256)
+        } catch (e: ApiException.Http) {
+            if (!gzip || (e.code != 400 && e.code != 415)) throw e
+            gzipUploads = false // 圧縮に対応していないサーバー。圧縮せずに送り直す
+            upload(path, content, baseVersion)
         }
     }
 
@@ -223,6 +237,17 @@ class EmusyncApi(
         }
     }
 
+    /** 圧縮して送る（長さは送ってみるまで分からないので、chunked で送る） */
+    private class GzipBody(private val content: UploadContent) : RequestBody() {
+        override fun contentType() = OCTET_STREAM
+        override fun contentLength() = -1L
+        override fun writeTo(sink: BufferedSink) {
+            val gz = okio.GzipSink(sink).buffer()
+            content.open().source().use { gz.writeAll(it) }
+            gz.close()
+        }
+    }
+
     /** Python の `base + "/api/" + "/".join(quote(p, safe="/") for p in parts)` と同じ */
     internal fun url(vararg parts: String): HttpUrl =
         (base + "/api/" + parts.joinToString("/") { encodePath(it) }).toHttpUrl()
@@ -259,6 +284,9 @@ class EmusyncApi(
         internal val json = Json { ignoreUnknownKeys = true }
         private val JSON = "application/json".toMediaType()
         private val OCTET_STREAM = "application/octet-stream".toMediaType()
+
+        /** これより小さいファイルは圧縮しない（アイコンなど。得がない） */
+        const val GZIP_MIN_BYTES = 1024L
 
         /** サーバーの既定と同じ 6 時間 */
         const val DEFAULT_LOCK_TTL = 6 * 3600

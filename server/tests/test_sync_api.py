@@ -113,3 +113,45 @@ def test_reusing_old_blob_refreshes_it_so_gc_keeps_it(client, core):
     core.write_blob(data)  # 送信で使い回す
     core.gc_blobs()  # まだ登録されていなくても
     assert p.exists()
+
+
+def test_gzip_upload_and_download(client, core):
+    """アプリは gzip で圧縮して送る（X-SHA256 は圧縮前）。受信も Accept-Encoding: gzip なら圧縮して返す"""
+    import gzip
+    h = add_device(core, "win")
+    card = b"\xff" * 2_000_000 + b"SAVE" * 100  # メモリーカードのように、大半が空き
+    packed = gzip.compress(card)
+    assert len(packed) < len(card) // 50
+    r = client.put("/api/files/ps2/Mcd001.ps2", content=packed,
+                   headers={**h, "If-Match": "0", "X-SHA256": sha(card), "Content-Encoding": "gzip"})
+    assert r.status_code == 200, r.text
+    assert r.json()["sha256"] == sha(card)
+    # 受信：圧縮して返す（httpx が展開する）
+    g = client.get("/api/files/ps2/Mcd001.ps2", headers={**h, "Accept-Encoding": "gzip"})
+    assert g.headers.get("content-encoding") == "gzip"
+    assert g.content == card and g.headers["x-sha256"] == sha(card)
+    # 圧縮を求めなければ、そのまま
+    g2 = client.get("/api/files/ps2/Mcd001.ps2", headers={**h, "Accept-Encoding": "identity"})
+    assert g2.headers.get("content-encoding") is None and g2.content == card
+    # 圧縮しないで送るのも、今までどおり
+    assert client.put("/api/files/ps2/raw.bin", content=b"abc",
+                      headers={**h, "If-Match": "0", "X-SHA256": sha(b"abc")}).status_code == 200
+
+
+def test_gzip_upload_rejects_broken_and_bombs(client, core, monkeypatch):
+    import gzip
+    h = add_device(core, "win")
+    data = b"x" * 1000
+    bad = client.put("/api/files/psp/a.bin", content=b"not gzip at all",
+                     headers={**h, "If-Match": "0", "X-SHA256": sha(data), "Content-Encoding": "gzip"})
+    assert bad.status_code == 400
+    cut = gzip.compress(data)[:-10]
+    assert client.put("/api/files/psp/a.bin", content=cut,
+                      headers={**h, "If-Match": "0", "X-SHA256": sha(data), "Content-Encoding": "gzip"}).status_code == 400
+    assert client.put("/api/files/psp/a.bin", content=data,
+                      headers={**h, "If-Match": "0", "X-SHA256": sha(data), "Content-Encoding": "br"}).status_code == 415
+    # 展開すると上限を超える（圧縮爆弾）
+    monkeypatch.setattr(core, "MAX_BYTES", 10_000)
+    bomb = gzip.compress(b"\0" * 1_000_000)
+    assert client.put("/api/files/psp/b.bin", content=bomb,
+                      headers={**h, "If-Match": "0", "X-SHA256": sha(b"\0" * 1_000_000), "Content-Encoding": "gzip"}).status_code == 413

@@ -9,6 +9,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -250,6 +251,35 @@ class EmusyncApiTest {
 
         assertEquals(UploadOutcome.Ok(4, sha256(data), true), api().upload("psp/f", content, 4))
         assertEquals(UploadOutcome.Rejected(5, "cd"), api().upload("psp/f", content, 4))
+    }
+
+    @Test
+    fun upload_largeFile_isGzipped_andFallsBackForOldServer() = runTest {
+        val data = ByteArray(100_000) { 0xFF.toByte() } // メモリーカードのように、大半が空き
+        val content = UploadContent(data.size.toLong(), sha256(data)) { data.inputStream() }
+        val ok = """{"path": "ps2/c", "version": 1, "sha256": "${sha256(data)}"}"""
+        server.enqueue(MockResponse.Builder().code(200).body(ok).build())
+        val a = api()
+        assertEquals(UploadOutcome.Ok(1, sha256(data), false), a.upload("ps2/c", content, 0))
+        val req = server.takeRequest()
+        assertEquals("gzip", req.headers["Content-Encoding"])
+        assertEquals(sha256(data), req.headers["X-SHA256"]) // 圧縮前の中身のハッシュ
+        val sent = req.body!!.toByteArray()
+        assertTrue("圧縮されている（${sent.size} バイト）", sent.size < data.size / 50)
+        assertArrayEquals(data, java.util.zip.GZIPInputStream(sent.inputStream()).readBytes())
+
+        // 古いサーバー：圧縮したままの中身でハッシュを確かめて 400。圧縮せずに送り直し、以後は圧縮しない
+        server.enqueue(MockResponse.Builder().code(400).body("""{"detail": "転送中に内容が壊れました（ハッシュ不一致）"}""").build())
+        server.enqueue(MockResponse.Builder().code(200).body(ok).build())
+        server.enqueue(MockResponse.Builder().code(200).body(ok).build())
+        val old = api()
+        assertEquals(UploadOutcome.Ok(1, sha256(data), false), old.upload("ps2/c", content, 0))
+        assertEquals("gzip", server.takeRequest().headers["Content-Encoding"])
+        val retry = server.takeRequest()
+        assertEquals(null, retry.headers["Content-Encoding"])
+        assertArrayEquals(data, retry.body!!.toByteArray())
+        old.upload("ps2/c", content, 0)
+        assertEquals(null, server.takeRequest().headers["Content-Encoding"])
     }
 
     @Test
