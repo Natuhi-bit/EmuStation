@@ -8,6 +8,7 @@ import com.emustation.emusync.R
 import com.emustation.emusync.data.SyncOutcome
 import com.emustation.emusync.data.apps.LauncherApp
 import com.emustation.emusync.data.db.TargetEntity
+import com.emustation.emusync.data.storage.SaveLocator
 import com.emustation.emusync.data.storage.TreeUriPaths
 import com.emustation.emusync.data.toSyncTarget
 import com.emustation.emusync.domain.Presets
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** 保存前の dry-run の状態 */
 sealed interface SaveCheck {
@@ -165,13 +167,30 @@ class TargetEditViewModel(
 
     fun update(f: (TargetForm) -> TargetForm) = _state.update { it.copy(form = f(it.form)) }
 
-    /** フォルダ選択画面の結果 */
+    /**
+     * フォルダ選択画面の結果。機種（プリセット）を選んでいれば、選んだフォルダの中からセーブのフォルダを探して、
+     * データフォルダと相対パスを入れる（見つからなければ、選んだフォルダをデータフォルダにする）
+     */
     fun onTreePicked(uri: String, primaryRoot: String) {
         val path = TreeUriPaths.toPath(uri, primaryRoot)
         if (path == null) {
             _messages.trySend(UiText(R.string.err_tree_uri))
-        } else {
-            update { it.copy(dataDir = path) }
+            return
+        }
+        update { it.copy(dataDir = path) }
+        val preset = _state.value.form.preset?.takeIf { SaveLocator.supports(it) } ?: return
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { SaveLocator.find(preset, File(path)) }
+            val best = found.firstOrNull()
+            if (best == null) {
+                _messages.trySend(UiText(R.string.save_search_none))
+                return@launch
+            }
+            update { it.copy(dataDir = best.base.path, relSubdir = best.rel) }
+            _messages.trySend(
+                if (found.size == 1) UiText(R.string.save_search_found, best.dir.path)
+                else UiText(R.string.save_search_found_more, best.dir.path, found.size - 1),
+            )
         }
     }
 

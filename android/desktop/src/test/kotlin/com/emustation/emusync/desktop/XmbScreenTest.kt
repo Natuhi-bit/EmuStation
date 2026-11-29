@@ -151,6 +151,37 @@ class XmbScreenTest {
     }
 
     @Test
+    fun emulatorPanel_searchesSaveFolderInPickedFolder() {
+        // 選んだフォルダ（ドライブ全体など）の中に、PS2 のセーブのフォルダがある
+        val drive = tmp.newFolder("drive")
+        File(drive, "Games/Emu/PCSX2/memcards").mkdirs()
+        File(drive, "Games/Emu/PCSX2/memcards/Mcd001.ps2").writeText("x")
+        val before = com.emustation.emusync.desktop.ui.Pickers.impl
+        com.emustation.emusync.desktop.ui.Pickers.impl = object : com.emustation.emusync.desktop.ui.Picker {
+            override fun file(title: String, extensions: Set<String>?): File? = null
+            override fun folder(title: String, start: String?): File = drive
+            override fun open(dir: File) = Unit
+            override fun browse(url: String) = Unit
+        }
+        try {
+            show(category = 0)
+            compose.onNodeWithTag("item-emu-ps2").performClick() // 選ぶ
+            compose.onNodeWithTag("item-emu-ps2").performClick() // 開く
+            compose.waitForIdle()
+            compose.onNodeWithTag("save-search").performClick()
+            val want = File(drive, "Games/Emu/PCSX2/memcards").path
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("emu-save").fetchSemanticsNodes().firstOrNull()
+                    ?.config?.let { c -> if (androidx.compose.ui.semantics.SemanticsProperties.EditableText in c) c[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text else null } == want
+            }
+            compose.onNodeWithText("セーブのフォルダを見つけました").assertExists()
+            compose.onRoot().save("desktop-emulator-save-search")
+        } finally {
+            com.emustation.emusync.desktop.ui.Pickers.impl = before
+        }
+    }
+
+    @Test
     fun remotePlayPanel() {
         // インストールした EmuStation として（exe の場所があるとき）
         val exe = File(tmp.root, "EmuStation.exe").apply { writeText("") }

@@ -231,11 +231,51 @@ fun SystemPanel(app: AppController, target: String, onClose: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { Pickers.folder("セーブのフォルダを選ぶ", save.ifBlank { null })?.let { save = it.path } }, modifier = Modifier.focusRing()) { Text("選ぶ") }
         }
+        var candidates by remember { mutableStateOf<List<com.emustation.emusync.data.storage.SaveLocator.Found>>(emptyList()) }
+        var searching by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
+        /** [root] の中からセーブのフォルダを探して入れる（候補が複数あれば選べるように出す） */
+        fun searchIn(root: File) {
+            searching = true
+            msg = null
+            scope.launch {
+                val found = withContext(Dispatchers.IO) { com.emustation.emusync.data.storage.SaveLocator.find(target, root) }
+                searching = false
+                candidates = found.take(6)
+                msg = if (found.isEmpty()) {
+                    "「${root.path}」の中に、${Presets.machineOf(target)} のセーブのフォルダは見つかりませんでした（エミュで一度セーブしてから探すと見つかります）"
+                } else {
+                    save = found.first().dir.path
+                    if (found.size == 1) "セーブのフォルダを見つけました" else "セーブのフォルダの候補が ${found.size} か所ありました。いちばん有力なものを入れました（下から選び直せます）"
+                }
+            }
+        }
         if (preset != null) {
-            TextButton(onClick = {
-                val found = Presets.findSavePath(preset, exe)
-                if (found != null) save = found else msg = "見つかりませんでした。エミュの設定でセーブの場所を確かめて、選んでください"
-            }, modifier = Modifier.focusRing()) { Text("セーブのフォルダを自動で探す") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    val found = Presets.findSavePath(preset, exe)
+                    when {
+                        found != null -> { save = found; candidates = emptyList(); msg = null }
+                        // 決まった場所になければ、エミュのフォルダの中を探す
+                        exe.isNotBlank() && File(exe).parentFile?.isDirectory == true -> searchIn(File(exe).parentFile)
+                        else -> msg = "見つかりませんでした。エミュの設定でセーブの場所を確かめるか、「フォルダを選んで探す」を使ってください"
+                    }
+                }, enabled = !searching, modifier = Modifier.focusRing()) { Text("セーブのフォルダを自動で探す") }
+                OutlinedButton(onClick = {
+                    val start = save.ifBlank { null } ?: exe.takeIf { it.isNotBlank() }?.let { File(it).parent }
+                    Pickers.folder("セーブを探すフォルダを選ぶ（エミュのフォルダ・ドライブ全体など）", start)?.let { searchIn(it) }
+                }, enabled = !searching, modifier = Modifier.focusRing().testTag("save-search")) {
+                    Text(if (searching) "探しています…" else "フォルダを選んで探す")
+                }
+            }
+            Note("「フォルダを選んで探す」：選んだフォルダの中から、この機種のセーブのフォルダを探して入れます")
+            if (candidates.size > 1) {
+                candidates.forEach { f ->
+                    TextButton(onClick = { save = f.dir.path }, modifier = Modifier.focusRing()) {
+                        Text((if (f.dir.path == save) "● " else "○ ") + f.dir.path, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+                    }
+                }
+            }
         }
         when {
             save.isNotBlank() && File(save).absoluteFile.parentFile?.isDirectory != true -> Note("このフォルダの親フォルダが見つかりません", XmbText.error)

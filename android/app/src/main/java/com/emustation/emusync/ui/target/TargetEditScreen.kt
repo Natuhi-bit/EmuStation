@@ -191,7 +191,10 @@ fun TargetEditContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth().testTag("dataDir"),
             )
-            OutlinedButton(onClick = actions::pickFolder) { Text(stringResource(R.string.action_pick_folder)) }
+            OutlinedButton(onClick = actions::pickFolder, modifier = Modifier.testTag("pickFolder")) { Text(stringResource(R.string.action_pick_folder)) }
+            if (form.preset != null && com.emustation.emusync.data.storage.SaveLocator.supports(form.preset)) {
+                Text(stringResource(R.string.hint_pick_folder_search), style = MaterialTheme.typography.bodySmall)
+            }
 
             // ---- 相対パス
             OutlinedTextField(

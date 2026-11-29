@@ -102,6 +102,10 @@
     <string name="err_data_dir_absolute">/ で始まる実パスを入力してください</string>
     <string name="err_rel_subdir">. や .. は使えません</string>
     <string name="err_tree_uri">このフォルダは実パスに変換できません。手入力してください</string>
+    <string name="hint_pick_folder_search">選んだフォルダの中から、この機種のセーブのフォルダを自動で探します（ストレージ全体を選んでもかまいません）</string>
+    <string name="save_search_found">セーブのフォルダを見つけました：%1$s</string>
+    <string name="save_search_found_more">セーブのフォルダを見つけました：%1$s（ほかに %2$d か所の候補）</string>
+    <string name="save_search_none">セーブのフォルダは見つかりませんでした。選んだフォルダをデータフォルダにしました（エミュで一度セーブしてから、もう一度選ぶと見つかります）</string>
     <string name="save_check_title">この設定で同期すると</string>
     <string name="save_check_header">初めての同期で手元やサーバーを壊さないように、予定される操作を確認してください（まだ何も変えていません）</string>
     <string name="save_check_failed_note">確認できませんでしたが、設定は保存できます</string>
