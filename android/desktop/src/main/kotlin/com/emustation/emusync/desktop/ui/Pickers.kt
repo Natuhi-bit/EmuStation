@@ -4,13 +4,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.emustation.emusync.desktop.platform.isWindows
 import org.jetbrains.skia.Image
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.Surface
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import java.net.URI
-import java.util.concurrent.ConcurrentHashMap
 import javax.swing.JFileChooser
+import kotlin.math.roundToInt
 
 /** ファイル・フォルダを選ぶ画面と、エクスプローラー・ブラウザーで開く操作 */
 interface Picker {
@@ -63,13 +66,49 @@ object SystemPicker : Picker {
 
 /** カバー画像を読む（読めなければ null）。同じパスは使い回す */
 object Covers {
-    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+    /**
+     * 画面に出す大きさ（一番大きくて 88dp）に縮めて持つ。元の画像（1000×1400 などで 1 枚 5MB 以上）のままだと、
+     * ゲームの数だけメモリを使うため。200〜300% の表示倍率でもぼやけない大きさ
+     */
+    const val MAX_SIDE = 256
+
+    /** 持っておく枚数（古く使ったものから捨てる）。256px なら 1 枚 200KB ほど */
+    private const val MAX_ENTRIES = 300
+
+    private val cache = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>) = size > MAX_ENTRIES
+    }
 
     fun load(path: String?): ImageBitmap? {
         if (path.isNullOrBlank()) return null
-        cache[path]?.let { return it }
-        val img = runCatching { Image.makeFromEncoded(File(path).readBytes()).toComposeImageBitmap() }.getOrNull() ?: return null
-        cache[path] = img
+        val f = File(path)
+        // 同じパスに描き直したとき（カバーの差し替え）に古い画像を出さないよう、更新時刻も見る
+        val key = path + "|" + f.lastModified()
+        synchronized(cache) { cache[key]?.let { return it } }
+        val img = runCatching { decode(f.readBytes()) }.getOrNull() ?: return null
+        synchronized(cache) {
+            cache.keys.removeAll { it.substringBeforeLast('|') == path }
+            cache[key] = img
+        }
         return img
+    }
+
+    /** 読んで、大きければ縮める（縦横の比は保つ） */
+    fun decode(bytes: ByteArray, maxSide: Int = MAX_SIDE): ImageBitmap {
+        // toComposeImageBitmap は画素を写し取るので、元の画像はすぐ閉じてよい（GC を待たずにネイティブのメモリを返す）
+        return Image.makeFromEncoded(bytes).use { src ->
+            if (maxOf(src.width, src.height) <= maxSide) src.toComposeImageBitmap()
+            else downscale(src, maxSide).use { it.toComposeImageBitmap() }
+        }
+    }
+
+    private fun downscale(src: Image, maxSide: Int): Image {
+        val scale = maxSide.toFloat() / maxOf(src.width, src.height)
+        val w = (src.width * scale).roundToInt().coerceAtLeast(1)
+        val h = (src.height * scale).roundToInt().coerceAtLeast(1)
+        return Surface.makeRasterN32Premul(w, h).use { s ->
+            s.canvas.drawImageRect(src, Rect.makeWH(src.width.toFloat(), src.height.toFloat()), Rect.makeWH(w.toFloat(), h.toFloat()), SamplingMode.CATMULL_ROM, null, true)
+            s.makeImageSnapshot()
+        }
     }
 }

@@ -157,6 +157,8 @@ class AppController(
                         _infoBusy.update { it - id }
                     }
                 }
+                // 調べ終えたら、データベースを手放す（常駐しているあいだ持ち続けない）
+                metadata.releaseIndexes()
             }
         } finally {
             _infoBusy.update { it - targets.toSet() }

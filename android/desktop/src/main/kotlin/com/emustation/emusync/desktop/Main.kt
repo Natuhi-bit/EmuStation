@@ -25,6 +25,7 @@ import com.emustation.emusync.desktop.domain.AppController
 import com.emustation.emusync.desktop.domain.PlayPhase
 import com.emustation.emusync.desktop.platform.AltF4Detector
 import com.emustation.emusync.desktop.platform.AwtKeys
+import com.emustation.emusync.desktop.platform.MemoryTrim
 import com.emustation.emusync.desktop.platform.Gamepad
 import com.emustation.emusync.desktop.platform.PadKeys
 import com.emustation.emusync.desktop.platform.PadRepeater
@@ -39,7 +40,11 @@ import com.emustation.emusync.desktop.platform.XInputSource
 import com.emustation.emusync.desktop.platform.isWindows
 import com.emustation.emusync.desktop.ui.EmusyncTheme
 import com.emustation.emusync.desktop.ui.XmbApp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
@@ -157,6 +162,14 @@ fun main(args: Array<String>) {
                 windowState.placement = WindowPlacement.Fullscreen
             }
         }
+        // メモリを OS に返す：トレイに入れたとき・ゲームを始めたとき（エミュにメモリを譲る）に、少し待ってから GC する。
+        // ヒープを縮める設定（build.gradle.kts の jvmArgs）と合わせて、使っていないぶんを返す
+        LaunchedEffect(visible) { if (!visible) { delay(5_000); MemoryTrim.now() } }
+        LaunchedEffect(Unit) {
+            app.play.phase.map { it is PlayPhase.Playing }.distinctUntilChanged().collectLatest { playing ->
+                if (playing) { delay(15_000); MemoryTrim.now() }
+            }
+        }
         LaunchedEffect(Unit) {
             app.notices.collect { n ->
                 tray.sendNotification(Notification(n.title, n.text, if (n.error) Notification.Type.Warning else Notification.Type.Info))
@@ -176,9 +189,10 @@ fun main(args: Array<String>) {
             },
         )
 
-        Window(
-            onCloseRequest = { visible = false }, // 閉じてもトレイに残る
-            visible = visible,
+        // 閉じたらトレイに残す。ウィンドウは作り直す（隠すだけだと、描画のためのメモリ（画面の大きさの画像・GPU のキャッシュ）を持ち続けるため）。
+        // ウィンドウが無くても、上の通知を受け取る LaunchedEffect があるのでアプリは終わらない。大きさ・位置・全画面は windowState が覚えている
+        if (visible) Window(
+            onCloseRequest = { visible = false },
             title = "EmuStation",
             icon = icon,
             state = windowState,
@@ -190,11 +204,9 @@ fun main(args: Array<String>) {
                 } else false
             },
         ) {
-            LaunchedEffect(visible, reopen) {
-                if (visible) {
-                    // ほかの窓（Sunshine から起動したときなど）の後ろに隠れず、入力も受け取れるように前に出す
-                    WindowActivator.activate(window)
-                }
+            LaunchedEffect(reopen) {
+                // ほかの窓（Sunshine から起動したときなど）の後ろに隠れず、入力も受け取れるように前に出す
+                WindowActivator.activate(window)
             }
             // コントローラーのボタンを送る先（このウィンドウ）
             DisposableEffect(window) {
@@ -205,7 +217,7 @@ fun main(args: Array<String>) {
             LaunchedEffect(Unit) {
                 var prev: PlayPhase? = null
                 app.play.phase.collect { p ->
-                    if (prev is PlayPhase.Playing && p !is PlayPhase.Playing && visible) {
+                    if (prev is PlayPhase.Playing && p !is PlayPhase.Playing) {
                         WindowActivator.activate(window)
                     }
                     prev = p

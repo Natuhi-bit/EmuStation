@@ -108,6 +108,7 @@ systemd は `ProtectSystem=strict` なので、バックアップ先に書くに
 | リモートプレイ | `platform/RemotePlay.kt` | `SunshineClient`：`https://localhost:47990/api/apps` に Basic 認証で登録（ブラウザ以外なので CSRF のトークンは不要）。cmd は空、detached に `--remote`、prep-cmd の undo に `--remote-end` |
 | コントローラー | `platform/Gamepad.kt`・`GamepadSdl.kt` | SDL3（LWJGL）→ だめなら XInput。ボタンを AWT のキーに直して窓に送る。**窓が入力を受け取っているときだけ送る**（リモートプレイ中は例外：エミュで遊んでいなければ前に出して受け取る） |
 | XMB | `ui/Xmb.kt` | 位置の式 `xmbItemY`（つながった形）、ホイール `WheelStepper` |
+| メモリ | `build.gradle.kts` の `jvmArgs`・`Main.kt`・`ui/Pickers.kt` の `Covers` | Serial GC・`-Xmx512m`・`MaxHeapFreeRatio=30`（空きを OS に返す）。トレイに入れたらウィンドウを破棄（作り直し）。トレイに入れたとき・ゲーム開始の 15 秒後に `MemoryTrim`（GC）。カバーは長辺 256px に縮めて最大 300 枚。カバー・タイトルを調べ終えたらデータベース（Redump・GameIndex・GameTDB）を手放す |
 | データの場所 | `%APPDATA%\emusync` | `config.json`、`sounds\`、`metadata\`（カバーなど）、`remote\emustation-poster.png` |
 
 ---

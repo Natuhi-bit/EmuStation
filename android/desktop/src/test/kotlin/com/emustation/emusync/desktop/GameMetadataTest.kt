@@ -288,6 +288,20 @@ class GameMetadataTest {
         assertEquals(1, requests.count { it.endsWith("PlayStation%202.dat") })
     }
 
+    /** 調べ終えたらデータベースを手放す（常駐中に数十 MB を持ち続けない）。次は保存してあるファイルから読み直す */
+    @Test
+    fun releaseIndexes_dropsDatabases_andReloadsFromDisk() = runBlocking {
+        val cache = File(tmp.root, "cache")
+        val rom = file("x.iso", iso(mapOf("SYSTEM.CNF" to TestRoms.ps2SystemCnf("SLPM_661.68"))))
+        val m = meta(cache)
+        m.lookup("ps2", rom.path)
+        assertTrue(m.loadedIndexes >= 2) // Redump の一覧 ＋ PCSX2 の GameIndex
+        m.releaseIndexes()
+        assertEquals(0, m.loadedIndexes)
+        assertEquals("龍が如く", m.lookup("ps2", rom.path).title)
+        assertEquals(1, requests.count { it == "/GameIndex.yaml" }) // 取り直していない
+    }
+
     @Test
     fun parsers() {
         val d = DatIndex.parse(datPs2)

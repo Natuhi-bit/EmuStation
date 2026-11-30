@@ -63,6 +63,20 @@ class GameMetadata(
     private val thumbs = ConcurrentHashMap<String, List<String>>()
     @Volatile private var gameIndex: Map<String, Pcsx2Entry>? = null
 
+    /**
+     * 読み込んだデータベース（Redump・PCSX2 の GameIndex・GameTDB の一覧など、合わせて数十 MB）を手放す。
+     * まとめて調べ終えたら呼ぶ（次に調べるときは、保存してあるファイルから読み直す）
+     */
+    fun releaseIndexes() {
+        dats.clear()
+        thumbs.clear()
+        tdbTitles.clear()
+        gameIndex = null
+    }
+
+    /** いま持っているデータベースの数（テスト用） */
+    internal val loadedIndexes: Int get() = dats.size + thumbs.size + tdbTitles.size + (if (gameIndex != null) 1 else 0)
+
     suspend fun lookup(target: String, rom: String, savePath: String? = null, emulatorExe: String? = null): GameMeta =
         withContext(Dispatchers.IO) {
             val info = RomReader.read(target, rom, savePath, emulatorExe)

@@ -54,6 +54,17 @@ tasks.withType<Test>().configureEach {
 compose.desktop {
     application {
         mainClass = "com.emustation.emusync.desktop.MainKt"
+        // メモリを控えめに（常駐し、エミュと同時に動くため）。
+        // 何も指定しないと、ヒープの上限は実メモリの 1/4（16GB の PC で 4GB）で、G1 は一度広げたヒープをなかなか返さない。
+        // Serial GC：小さなヒープに向き、GC のための管理領域も小さい。GC のあとに空きが 30% を超えたら縮めて OS に返す
+        jvmArgs += listOf(
+            "-XX:+UseSerialGC",
+            "-Xms32m",
+            "-Xmx512m",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=30",
+            "-XX:ReservedCodeCacheSize=64m",
+        )
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             // アプリの名前（exe の名前・インストール先のフォルダ名にもなる）
