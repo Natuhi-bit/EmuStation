@@ -279,7 +279,7 @@ fun SystemPanel(app: AppController, target: String, onClose: () -> Unit) {
             }
         }
         when {
-            save.isNotBlank() && File(save).absoluteFile.parentFile?.isDirectory != true -> Note("このフォルダの親フォルダが見つかりません", XmbText.error)
+            save.isNotBlank() && File(com.emustation.emusync.desktop.platform.expandHome(save)).absoluteFile.parentFile?.isDirectory != true -> Note("このフォルダの親フォルダが見つかりません", XmbText.error)
             save.isNotBlank() && !File(save).isDirectory -> Note("フォルダはまだありません（取得すると作られます）", XmbText.warn)
         }
         Field(excludes, { excludes = it }, "除外パターン（1行に1つ。例 *.bak）", singleLine = false)

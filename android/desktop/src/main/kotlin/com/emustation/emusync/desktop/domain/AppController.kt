@@ -1,5 +1,6 @@
 package com.emustation.emusync.desktop.domain
 
+import com.emustation.emusync.desktop.platform.expandHome
 import com.emustation.emusync.data.api.CaCertificates
 import com.emustation.emusync.data.api.CaStore
 import com.emustation.emusync.data.api.EmusyncApi
@@ -99,12 +100,12 @@ class AppController(
         bump()
     }
 
-    fun saveGame(g: Game) = update { it.withGame(g) }
+    fun saveGame(g: Game) = update { it.withGame(g.copy(rom = expandHome(g.rom))) }
 
     /** ゲームをライブラリに加えて、情報とカバーを調べる */
     fun addGames(games: List<Game>) {
         if (games.isEmpty()) return
-        update { c -> games.fold(c) { acc, g -> acc.withGame(g) } }
+        update { c -> games.fold(c) { acc, g -> acc.withGame(g.copy(rom = expandHome(g.rom))) } }
         fetchInfo(games.map { it.id })
     }
 
@@ -178,7 +179,7 @@ class AppController(
 
     fun removeGame(id: String) = update { c -> c.copy(games = c.games.filter { it.id != id }) }
 
-    fun saveSystem(s: SystemConfig) = update { it.withSystem(s) }
+    fun saveSystem(s: SystemConfig) = update { it.withSystem(s.copy(emulatorExe = expandHome(s.emulatorExe), savePath = expandHome(s.savePath))) }
 
     fun saveServer(url: String, token: String?) {
         val normalized = EmusyncApi.normalizeBaseUrl(url) ?: url.trim()

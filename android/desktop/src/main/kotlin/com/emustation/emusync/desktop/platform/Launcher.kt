@@ -16,14 +16,15 @@ import java.io.File
 object Launcher {
     /** "a \"b c\" d" → [a, b c, d]。{rom} は置き換えてから分けるので、空白を含むパスもそのまま1つの引数になる */
     fun buildCommand(exe: String, argsTemplate: String, rom: String?): List<String> {
+        val romPath = rom?.let(::expandHome)
         val args = splitArgs(argsTemplate).mapNotNull { a ->
             when {
                 !a.contains("{rom}") -> a
-                rom == null -> null // ゲームなしで起動するときは {rom} を含む引数を落とす
-                else -> a.replace("{rom}", rom)
+                romPath == null -> null // ゲームなしで起動するときは {rom} を含む引数を落とす
+                else -> a.replace("{rom}", romPath)
             }
         }
-        return listOf(exe) + args
+        return listOf(expandHome(exe)) + args
     }
 
     fun splitArgs(s: String): List<String> {

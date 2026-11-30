@@ -1,5 +1,6 @@
 package com.emustation.emusync.desktop.domain
 
+import com.emustation.emusync.desktop.platform.expandHome
 import com.emustation.emusync.data.api.CaStore
 import com.emustation.emusync.data.api.EmusyncApi
 import com.emustation.emusync.data.api.HttpClients
@@ -85,7 +86,7 @@ class SyncService(
 
     fun syncTarget(target: String): SyncTarget {
         val s = config().system(target)
-        return SyncTarget(target, s?.savePath.orEmpty(), s?.excludes.orEmpty())
+        return SyncTarget(target, expandHome(s?.savePath.orEmpty()), s?.excludes.orEmpty())
     }
 
     private suspend fun preflight(target: String, mode: SyncMode, dryRun: Boolean): String? {
@@ -98,7 +99,7 @@ class SyncService(
             mode.pull && !dryRun && records.sessions().any { it.target == target } ->
                 "プレイ中のため、取得しません。ゲームを終了してから同期してください"
             // セーブのフォルダの親がない（ドライブが外れている、設定が違う など）ときは止める
-            !withContext(Dispatchers.IO) { File(s.savePath).absoluteFile.parentFile?.isDirectory == true } ->
+            !withContext(Dispatchers.IO) { File(expandHome(s.savePath)).absoluteFile.parentFile?.isDirectory == true } ->
                 "セーブのフォルダが見つかりません: ${s.savePath}"
             else -> null
         }

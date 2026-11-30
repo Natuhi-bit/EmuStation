@@ -12,6 +12,15 @@ val isWindows: Boolean = System.getProperty("os.name").startsWith("Windows")
 val isLinux: Boolean = System.getProperty("os.name").startsWith("Linux")
 
 /**
+ * 先頭の ~ をホームのフォルダに置き換える（「~/.local/share/…」のように入れられたとき。~ を広げるのはシェルの役目で、
+ * Java はそのまま「~」という名前のフォルダを探してしまうため）。ほかはそのまま返す
+ */
+fun expandHome(path: String): String {
+    val p = path.trim()
+    return if (p == "~" || p.startsWith("~/") || p.startsWith("~\\")) System.getProperty("user.home") + p.substring(1) else path
+}
+
+/**
  * データの置き場所。Windows は %APPDATA%\emusync（アプリの名前を EmuStation に変える前からの場所のまま。設定とゲームをそのまま使うため）。
  * Linux は ~/.config/emusync-desktop（自分だけが読めるようにする。トークンが入るため）。テストでは EMUSYNC_DESKTOP_HOME で変えられる
  */

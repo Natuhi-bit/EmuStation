@@ -2,7 +2,9 @@ package com.emustation.emusync.desktop
 
 import com.emustation.emusync.desktop.domain.Presets
 import com.emustation.emusync.desktop.platform.Autostart
+import com.emustation.emusync.desktop.platform.Launcher
 import com.emustation.emusync.desktop.platform.LinuxWindows
+import com.emustation.emusync.desktop.platform.expandHome
 import com.emustation.emusync.desktop.platform.RemotePlay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,6 +36,21 @@ class LinuxSupportTest {
         assertTrue(e.contains("\nExec=\"/opt/emustation/bin/EmuStation\" --minimized\n"))
         assertTrue(e.contains("\nType=Application\n"))
         assertTrue(Autostart.desktopFile(File("/home/u")).path.replace('\\', '/').endsWith("autostart/emustation.desktop"))
+    }
+
+    /** 「~/.local/share/flatpak/exports/bin/…」のように ~ で入れても見つかる（~ を広げるのはシェルなので、自分で広げる） */
+    @Test
+    fun tildePaths_areExpandedToHome() {
+        val home = System.getProperty("user.home")
+        assertEquals("$home/.local/share/flatpak/exports/bin/net.pcsx2.PCSX2", expandHome("~/.local/share/flatpak/exports/bin/net.pcsx2.PCSX2"))
+        assertEquals(home, expandHome("~"))
+        assertEquals("/opt/x", expandHome("/opt/x"))
+        assertEquals("PCSG00001", expandHome("PCSG00001"))
+        assertEquals("a~/b", expandHome("a~/b"))
+        assertEquals(
+            listOf("$home/bin/pcsx2", "-batch", "--", "$home/ROM/p3.iso"),
+            Launcher.buildCommand("~/bin/pcsx2", "-batch -- \"{rom}\"", "~/ROM/p3.iso"),
+        )
     }
 
     @Test
