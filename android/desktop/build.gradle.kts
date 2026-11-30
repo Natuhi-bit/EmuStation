@@ -45,7 +45,8 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // CI のログで失敗の理由（モンキーテストの seed と直前の操作など）が見えるように
     testLogging {
-        events("failed")
+        // CI_TEST_TRACE があれば、テストの始まりも出す（止まったときに、どのテストで止まったか分かるように）
+        if (System.getenv("CI_TEST_TRACE") != null) events("started", "passed", "skipped", "failed") else events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
         showStackTraces = false
     }
