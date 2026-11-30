@@ -243,9 +243,38 @@ GPU（NVIDIA なら NVENC）で映像を圧縮するので、サーバーにデ�
    ```bash
    sudo apt install ./emustation_1.0.0_amd64.deb wmctrl
    ```
-2. エミュを入れる（.deb・AppImage・Flatpak のどれでもよい）。Flatpak は `/var/lib/flatpak/exports/bin/<ID>`
-   （例 `net.pcsx2.PCSX2`）を実行ファイルに選ぶ。セーブのフォルダは、ふつうの場所（`~/.config/PCSX2/memcards` など）と
-   Flatpak の場所（`~/.var/app/<ID>/…`）を自動で探す
+2. エミュを入れる。Vita3K 以外は Flatpak（Flathub）がかんたん。デスクトップにログインするユーザーで `--user` を付けて入れる
+   ```bash
+   flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+   ```
+   ```bash
+   flatpak install --user flathub net.pcsx2.PCSX2 org.ppsspp.PPSSPP net.rpcs3.RPCS3 org.DolphinEmu.dolphin-emu net.kuribo64.melonDS org.azahar_emu.Azahar
+   ```
+   Flatpak のエミュは、ROM のフォルダを読めるようにしておく（例 `/mnt/share/ROM`）
+   ```bash
+   for id in net.pcsx2.PCSX2 org.ppsspp.PPSSPP net.rpcs3.RPCS3 org.DolphinEmu.dolphin-emu net.kuribo64.melonDS org.azahar_emu.Azahar; do flatpak override --user --filesystem=/mnt/share/ROM $id; done
+   ```
+   Vita3K は GitHub の Releases から Linux 用の AppImage を落として、実行できるようにする（AppImage には libfuse2 が要る）
+   ```bash
+   sudo apt install libfuse2t64
+   ```
+   ```bash
+   chmod +x ~/Applications/Vita3K-x86_64.AppImage
+   ```
+
+   | 機種 | エミュ | EmuStation で選ぶ実行ファイル |
+   |---|---|---|
+   | PS2 | PCSX2 | `~/.local/share/flatpak/exports/bin/net.pcsx2.PCSX2` |
+   | PSP | PPSSPP | `~/.local/share/flatpak/exports/bin/org.ppsspp.PPSSPP` |
+   | PS3 | RPCS3 | `~/.local/share/flatpak/exports/bin/net.rpcs3.RPCS3` |
+   | Vita | Vita3K | 置いた AppImage（例 `~/Applications/Vita3K-x86_64.AppImage`） |
+   | Wii | Dolphin | `~/.local/share/flatpak/exports/bin/org.DolphinEmu.dolphin-emu` |
+   | DS | melonDS | `~/.local/share/flatpak/exports/bin/net.kuribo64.melonDS` |
+   | 3DS | Azahar | `~/.local/share/flatpak/exports/bin/org.azahar_emu.Azahar` |
+
+   （`--user` を付けずに入れたものは `/var/lib/flatpak/exports/bin/<ID>`）。セーブのフォルダは、Flatpak の場所
+   （`~/.var/app/<ID>/…`）とふつうの場所（`~/.config/PCSX2/memcards` など）を自動で探す。
+   BIOS（PS2）・ファームウェア（PS3・Vita）は Windows と同じものを、各エミュの初回の設定で入れる
 3. Sunshine を apt で入れる（Flatpak は KMS での画面の取り込みに対応していないので使わない）。
    root ではなく、デスクトップにログインするユーザーで実行する
    ```bash
