@@ -25,6 +25,7 @@ import com.emustation.emusync.desktop.domain.AppController
 import com.emustation.emusync.desktop.domain.PlayPhase
 import com.emustation.emusync.desktop.platform.AltF4Detector
 import com.emustation.emusync.desktop.platform.AwtKeys
+import com.emustation.emusync.desktop.platform.ExitCombo
 import com.emustation.emusync.desktop.platform.MemoryTrim
 import com.emustation.emusync.desktop.platform.Gamepad
 import com.emustation.emusync.desktop.platform.PadKeys
@@ -99,9 +100,15 @@ fun main(args: Array<String>) {
     thread(isDaemon = true, name = "gamepad") {
         val source: PadSource = SdlSource.open() ?: XInputSource.open() ?: return@thread
         val repeater = PadRepeater()
+        val exitCombo = ExitCombo()
         while (true) {
             val state = runCatching { source.poll() }.getOrDefault(PadState.NONE)
-            val presses = repeater.update(state, System.currentTimeMillis())
+            val now = System.currentTimeMillis()
+            // SELECT＋START を 2 秒長押し：エミュを終了する（エミュが手前にあっても。リモートプレイでコントローラーだけで終われるように）
+            if (exitCombo.update(state, now, RunningEmulator::isRunning)) {
+                thread(isDaemon = true, name = "close-emulator") { RunningEmulator.close() }
+            }
+            val presses = repeater.update(state, now)
             val c = app.config.value
             if (presses.isNotEmpty() && c.gamepad) {
                 SwingUtilities.invokeLater {

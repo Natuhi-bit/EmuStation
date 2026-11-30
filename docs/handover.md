@@ -104,7 +104,7 @@ systemd は `ProtectSystem=strict` なので、バックアップ先に書くに
 | 仕組み | 場所 | 要点 |
 |---|---|---|
 | エミュの起動と終了待ち | `platform/Launcher.kt` | 子孫のプロセスが全部終わるまで待つ。起動の瞬間だけ `DllDirectory.withoutOwn` で `SetDllDirectory` を外す。PATH から自分のフォルダも外す |
-| 起動中のエミュ | `platform/RunningEmulator.kt` | Alt+F4 の見張り（`AltF4Detector`、30 ms ごとに `GetAsyncKeyState`）。終了は WM_CLOSE → 8 秒待って強制終了 |
+| 起動中のエミュ | `platform/RunningEmulator.kt`・`Gamepad.kt` の `ExitCombo` | コントローラーの SELECT＋START を 2 秒長押しで終了（`Main.kt` のコントローラーのスレッド。エミュが手前でも読む）。Alt+F4 の見張り（`AltF4Detector`、30 ms ごとに `GetAsyncKeyState`）。終了は WM_CLOSE → 8 秒待って強制終了 |
 | 前に出す | `platform/WindowActivator.kt` | `AttachThreadInput` で前の窓の入力に相乗りしてから `SetForegroundWindow` |
 | 二重起動 | `platform/Platform.kt` の `SingleInstance` | ポート 47615 の localhost。`Show`／`Remote`（全画面）／`RemoteEnd`（最小化） |
 | リモートプレイ | `platform/RemotePlay.kt` | `SunshineClient`：`https://localhost:47990/api/apps` に Basic 認証で登録（ブラウザ以外なので CSRF のトークンは不要）。cmd は空、detached に `--remote`、prep-cmd の undo に `--remote-end` |

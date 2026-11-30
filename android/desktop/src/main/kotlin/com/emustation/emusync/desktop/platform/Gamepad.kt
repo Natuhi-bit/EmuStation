@@ -81,6 +81,33 @@ class PadRepeater(private val initialDelayMs: Long = 300, private val repeatMs: 
     }
 }
 
+/**
+ * SELECT（Back）と START を [holdMs] 押し続けたら、エミュを終了する合図（1 回押し続けるごとに 1 回だけ）。
+ * リモートプレイ（Moonlight）でも、エミュが手前にあっても、コントローラーだけで終われるように。
+ * 遊んでいる最中か（[running]）は、両方押しているときだけ調べる（プロセスを調べるのは重いので）
+ */
+class ExitCombo(private val holdMs: Long = HOLD_MS) {
+    private var since: Long? = null
+    private var fired = false
+
+    fun update(state: PadState, now: Long, running: () -> Boolean): Boolean {
+        val both = PadButton.Back in state.pressed && PadButton.Start in state.pressed
+        if (!both) {
+            since = null
+            fired = false
+            return false
+        }
+        val start = since ?: now.also { since = it }
+        if (fired || now - start < holdMs) return false
+        fired = true
+        return running()
+    }
+
+    companion object {
+        const val HOLD_MS = 2_000L
+    }
+}
+
 /** 画面の状態：XMB を選んでいる／パネル・ダイアログ（ボタンや入力欄がある）を開いている */
 enum class PadMode { Xmb, Form }
 

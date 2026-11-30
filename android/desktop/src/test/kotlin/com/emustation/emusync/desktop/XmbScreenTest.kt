@@ -215,6 +215,8 @@ class XmbScreenTest {
         compose.waitUntil(10_000) { app.play.phase.value is PlayPhase.Playing }
         compose.waitForIdle()
         compose.onNodeWithTag("play-overlay").assertExists()
+        // コントローラーで終わる方法（SELECT＋START の長押し）を出す
+        compose.onNodeWithTag("exit-combo-hint").assertExists()
         compose.onRoot().save("desktop-playing")
         assertEquals("win-desktop", server.lockHolder("ps2"))
 

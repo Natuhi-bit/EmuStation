@@ -371,6 +371,17 @@ private fun overlayBack(app: AppController, p: PlayPhase) {
     }
 }
 
+/** コントローラーでエミュを終わらせる方法（ゲームを選んだ直後・プレイ中に出す） */
+@Composable
+private fun ExitComboHint() {
+    val style by Gamepad.style.collectAsState()
+    val keys = "${Gamepad.label(PadButton.Back, style)}＋${Gamepad.label(PadButton.Start, style)}"
+    Text(
+        "コントローラーの SELECT と START（$keys）を 2 秒長押しすると、エミュを終了します（セーブは自動で送ります）",
+        color = XmbText.secondary, fontSize = 14.sp, modifier = Modifier.testTag("exit-combo-hint"),
+    )
+}
+
 /** Steam のように、プレイの進み具合を画面の上に重ねて出す */
 @Composable
 private fun PlayOverlay(app: AppController, p: PlayPhase, openConflicts: (String) -> Unit) {
@@ -389,10 +400,13 @@ private fun PlayOverlay(app: AppController, p: PlayPhase, openConflicts: (String
             Text(g.title, color = XmbText.primary, fontSize = 22.sp)
             Text(Presets.machineOf(g.target), color = XmbText.secondary, fontSize = 14.sp)
             when (p) {
-                is PlayPhase.Working -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(p.text, color = XmbText.primary)
+                is PlayPhase.Working -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(p.text, color = XmbText.primary)
+                    }
+                    ExitComboHint()
                 }
                 is PlayPhase.Playing -> {
                     var elapsed by remember { mutableLongStateOf(0L) }
@@ -403,7 +417,8 @@ private fun PlayOverlay(app: AppController, p: PlayPhase, openConflicts: (String
                         else "同期せずに起動しました。ゲームを終了したら、つながるときにクラウドに保存します",
                         color = XmbText.secondary,
                     )
-                    Text("エミュの画面で Alt+F4 を押すと、エミュ全体を終了します", color = XmbText.dim, fontSize = 13.sp)
+                    ExitComboHint()
+                    Text("エミュの画面で Alt+F4 を押しても、エミュ全体を終了します", color = XmbText.dim, fontSize = 13.sp)
                     var closing by remember(p.since) { mutableStateOf(false) }
                     OutlinedButton(
                         onClick = {

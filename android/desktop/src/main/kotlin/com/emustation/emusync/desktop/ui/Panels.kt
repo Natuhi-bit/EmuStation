@@ -526,7 +526,7 @@ fun RemotePlayPanel(app: AppController, onClose: () -> Unit) {
         Note("モバイル回線で映像が乱れるときは、Moonlight の設定でビットレートを下げます（10〜20 Mbps）")
 
         Label("遊び方")
-        Note("Moonlight で「EmuStation」を選ぶ → コントローラーでゲームを選んで遊ぶ → ゲームを終える（エミュの画面で Alt+F4 か、プレイ中の画面の「エミュを終了」）" +
+        Note("Moonlight で「EmuStation」を選ぶ → コントローラーでゲームを選んで遊ぶ → ゲームを終える（コントローラーの SELECT＋START を 2 秒長押し。エミュの画面で Alt+F4 でもよい）" +
             " → セーブが自動で送られる → 遊び終わったら Moonlight で「アプリを終了」（EmuStation は全画面を解いて最小化します）")
     }
 }
