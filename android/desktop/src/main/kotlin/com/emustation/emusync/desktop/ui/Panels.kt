@@ -69,6 +69,7 @@ import com.emustation.emusync.desktop.domain.Presets
 import com.emustation.emusync.desktop.domain.ServerStatus
 import com.emustation.emusync.desktop.domain.SyncOutcome
 import com.emustation.emusync.desktop.platform.Autostart
+import com.emustation.emusync.desktop.platform.isWindows
 import com.emustation.emusync.domain.sync.Prefer
 import com.emustation.emusync.domain.sync.RemoteFile
 import com.emustation.emusync.domain.sync.SyncMode
@@ -218,7 +219,7 @@ fun SystemPanel(app: AppController, target: String, onClose: () -> Unit) {
         Note("ターゲット名：$target（Android と同じ名前でセーブを共有します）")
         preset?.note?.let { Note(it, XmbText.warn) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Field(exe, { exe = it }, "エミュの実行ファイル（${preset?.exeNames?.first() ?: ".exe"}）", Modifier.weight(1f), tag = "emu-exe")
+            Field(exe, { exe = it }, "エミュの実行ファイル（${preset?.exeHint ?: if (isWindows) ".exe" else "実行ファイル"}）", Modifier.weight(1f), tag = "emu-exe")
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = { Pickers.file("エミュを選ぶ", setOf("exe"))?.let { exe = it.path } }, modifier = Modifier.focusRing()) { Text("選ぶ") }
         }
@@ -301,11 +302,15 @@ fun StartupPanel(app: AppController, onClose: () -> Unit) {
     val c by app.config.collectAsState()
     var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
     PanelScaffold("起動と常駐", onClose) {
-        ToggleRow("Windows の起動時に起動する", "サインインしたときに、タスクトレイに常駐します", autostart, Autostart.supported) {
+        ToggleRow(
+            if (isWindows) "Windows の起動時に起動する" else "ログインしたときに起動する",
+            if (isWindows) "サインインしたときに、タスクトレイに常駐します" else "デスクトップにログインしたときに起動します（~/.config/autostart）",
+            autostart, Autostart.supported,
+        ) {
             autostart = app.setAutostart(it) && it
         }
         if (!Autostart.supported) Note("インストールした EmuStation で設定できます（開発中の実行では使えません）")
-        ToggleRow("起動時はタスクトレイに入れておく", "Windows の起動時は、ウィンドウを出さずにトレイに常駐します", c.startMinimized, true) { v ->
+        ToggleRow("起動時はタスクトレイに入れておく", if (isWindows) "Windows の起動時は、ウィンドウを出さずにトレイに常駐します" else "ログインしたときは、ウィンドウを出さずにトレイに常駐します（トレイが使えるデスクトップのみ）", c.startMinimized, true) { v ->
             app.update { it.copy(startMinimized = v) }
         }
         ToggleRow("1時間ごとに送信する", "手元の変更をサーバーに送ります（取得はしません。プレイ中の機種は送りません）", c.periodicPush, true) { v ->
@@ -446,6 +451,13 @@ fun RemotePlayPanel(app: AppController, onClose: () -> Unit) {
 
         Label("1. この PC に Sunshine を入れる")
         Note("Sunshine は、この PC の画面をスマホなどに送る無料のアプリです。入れたら、設定画面でユーザー名とパスワードを決めます")
+        if (!isWindows) {
+            Note("Linux（自宅のサーバーなど）：Sunshine の .deb を入れ、`systemctl --user enable --now sunshine` で起動します。" +
+                "デスクトップに自動でログインする設定にしておきます（ログインしていないと映せません）。" +
+                "NVIDIA の GPU は、Sunshine の設定の Encoder を nvenc に。Wayland のデスクトップで映らないときは、" +
+                "`sudo setcap cap_sys_admin+p $(readlink -f $(which sunshine))` で画面を取り込めるようにします")
+            Note("エミュの窓を閉じる・EmuStation を前に出すのに wmctrl を使います（`sudo apt install wmctrl`）")
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { Pickers.browse("https://app.lizardbyte.dev/Sunshine/") }, modifier = Modifier.focusRing()) { Text("Sunshine のページを開く") }
             OutlinedButton(onClick = { Pickers.browse(com.emustation.emusync.desktop.platform.SunshineClient.DEFAULT_URL) }, modifier = Modifier.focusRing()) { Text("Sunshine の設定画面を開く") }

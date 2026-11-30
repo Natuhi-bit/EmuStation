@@ -62,5 +62,10 @@ object WindowActivator {
         // Java 側でも（Windows 以外・上が効かなかったとき）
         window.toFront()
         window.requestFocus()
+        // Linux：Java の toFront は、デスクトップ（GNOME など）に断られやすいので、wmctrl でも頼む（入っていれば）
+        if (isLinux) {
+            val xid = runCatching { Native.getWindowID(window) }.getOrDefault(0L)
+            if (xid > 0) kotlin.concurrent.thread(isDaemon = true, name = "activate") { LinuxWindows.activate(xid) }
+        }
     }
 }

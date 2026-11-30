@@ -83,6 +83,8 @@ systemd は `ProtectSystem=strict` なので、バックアップ先に書くに
 
 | コミット | 内容 | 実機での確認 |
 |---|---|---|
+| （72b03d7 の次） | Linux 版（.deb）：自宅のサーバーで EmuStation を動かし、Sunshine に登録してリモートプレイを受ける | ★ サーバー（NVIDIA・デスクトップあり）で未確認 |
+| 72b03d7 | Windows 版のメモリを抑える（JVM の設定・トレイでウィンドウを破棄・カバーを縮める・データベースを手放す） | ★ |
 | 729cbae | リモートプレイ：コントローラーが効かない（窓が入力を受け取れていなかった）→ `AttachThreadInput` で前に出す。Moonlight で「アプリを終了」したら最小化（Sunshine の登録を detached＋prep-cmd の undo に） | ★ |
 | 71e6e4b | リモートプレイ（Sunshine＋Moonlight）：設定→リモートプレイで Sunshine に登録、`--remote` で全画面。Android 版のメニューに「リモートプレイ（Moonlight）」 | ★ Sunshine の実物とはまだ試していない |
 | 3fa46c3 | Alt+F4 でエミュ全体（子プロセスも）を終了。プレイ中の画面に「エミュを終了」 | ★ |
@@ -108,6 +110,7 @@ systemd は `ProtectSystem=strict` なので、バックアップ先に書くに
 | リモートプレイ | `platform/RemotePlay.kt` | `SunshineClient`：`https://localhost:47990/api/apps` に Basic 認証で登録（ブラウザ以外なので CSRF のトークンは不要）。cmd は空、detached に `--remote`、prep-cmd の undo に `--remote-end` |
 | コントローラー | `platform/Gamepad.kt`・`GamepadSdl.kt` | SDL3（LWJGL）→ だめなら XInput。ボタンを AWT のキーに直して窓に送る。**窓が入力を受け取っているときだけ送る**（リモートプレイ中は例外：エミュで遊んでいなければ前に出して受け取る） |
 | XMB | `ui/Xmb.kt` | 位置の式 `xmbItemY`（つながった形）、ホイール `WheelStepper` |
+| Linux 版 | `isLinux`・`platform/LinuxWindows.kt`・`Presets` の `linuxExeNames` | 自宅のサーバーでリモートプレイを受ける。`.deb`（CI の EmuStation-linux-deb、ubuntu-22.04 で作る）→ `/opt/emustation/bin/EmuStation`。窓の操作は wmctrl（無ければ SIGTERM）。自動起動は `~/.config/autostart/emustation.desktop`。トレイが無ければ閉じたら終了。LWJGL のネイティブはビルドする OS の分だけ入れる |
 | メモリ | `build.gradle.kts` の `jvmArgs`・`Main.kt`・`ui/Pickers.kt` の `Covers` | Serial GC・`-Xmx512m`・`MaxHeapFreeRatio=30`（空きを OS に返す）。トレイに入れたらウィンドウを破棄（作り直し）。トレイに入れたとき・ゲーム開始の 15 秒後に `MemoryTrim`（GC）。カバーは長辺 256px に縮めて最大 300 枚。カバー・タイトルを調べ終えたらデータベース（Redump・GameIndex・GameTDB）を手放す |
 | データの場所 | `%APPDATA%\emusync` | `config.json`、`sounds\`、`metadata\`（カバーなど）、`remote\emustation-poster.png` |
 

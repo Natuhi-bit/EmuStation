@@ -24,14 +24,15 @@ dependencies {
     implementation(compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.jna.platform)
-    // コントローラー（PlayStation・Xbox・Switch Pro など）を SDL3 で読む。配るのは Windows 用のネイティブ、テストは Linux 用
     // 操作音の MP3 を読む
     implementation(libs.jlayer)
+    // コントローラー（PlayStation・Xbox・Switch Pro など）を SDL3 で読む
     implementation(libs.lwjgl.core)
     implementation(libs.lwjgl.sdl)
+    // ネイティブは、ビルドする OS の分だけ入れる（Windows の CI → Windows 版、Linux の CI → Linux 版）
+    val hostNatives = if (System.getProperty("os.name").startsWith("Windows")) "natives-windows" else "natives-linux"
     for (lib in listOf(libs.lwjgl.core, libs.lwjgl.sdl)) {
-        runtimeOnly(variantOf(lib) { classifier("natives-windows") })
-        testRuntimeOnly(variantOf(lib) { classifier("natives-linux") })
+        runtimeOnly(variantOf(lib) { classifier(hostNatives) })
     }
 
     testImplementation(testFixtures(project(":core")))
@@ -66,7 +67,8 @@ compose.desktop {
             "-XX:ReservedCodeCacheSize=64m",
         )
         nativeDistributions {
-            targetFormats(TargetFormat.Msi)
+            // Windows はインストーラー（Inno Setup）を CI で作る。Linux（自宅のサーバーでリモートプレイを受ける）は .deb
+            targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             // アプリの名前（exe の名前・インストール先のフォルダ名にもなる）
             packageName = "EmuStation"
             packageVersion = "1.0.0"
@@ -78,6 +80,15 @@ compose.desktop {
                 iconFile.set(project.file("packaging/emusync.ico"))
                 menuGroup = "EmuStation"
                 upgradeUuid = "6b1f3a52-8a0e-4c3e-9a55-3f8f2a7f5e10"
+            }
+            linux {
+                // /opt/emustation に入り、起動するのは /opt/emustation/bin/EmuStation
+                packageName = "emustation"
+                iconFile.set(project.file("src/main/resources/icon.png"))
+                shortcut = true
+                menuGroup = "Game"
+                appCategory = "games"
+                debMaintainer = "emustation@localhost"
             }
         }
     }

@@ -232,6 +232,30 @@ cd android
 iscc /DAppVersion=1.0.0 desktop\packaging\emusync.iss   # インストーラー（Inno Setup 6）
 ```
 
+### Linux 版（自宅のサーバーでリモートプレイを受ける）
+Windows 版と同じ EmuStation（XMB）を Linux で動かし、サーバーの Sunshine に登録すると、Moonlight（Android など）から
+サーバーのエミュで遊べる。セーブは Windows 版と同じく、遊ぶ前に取得・遊び終わったら送信する（同じマシンの emusync に送る）。
+GPU（NVIDIA なら NVENC）で映像を圧縮するので、サーバーにデスクトップ環境が要る。
+
+1. Actions の「Windows app」の実行結果から **EmuStation-linux-deb** をダウンロードして入れる。
+   `/opt/emustation` に入り、起動は `/opt/emustation/bin/EmuStation`（アプリの一覧にも出る）。
+   データは `~/.config/emusync-desktop`（自分だけが読めるフォルダ。トークンはここに入る）
+   ```bash
+   sudo apt install ./emustation_1.0.0_amd64.deb wmctrl
+   ```
+2. エミュを入れる（.deb・AppImage・Flatpak のどれでもよい）。Flatpak は `/var/lib/flatpak/exports/bin/<ID>`
+   （例 `net.pcsx2.PCSX2`）を実行ファイルに選ぶ。セーブのフォルダは、ふつうの場所（`~/.config/PCSX2/memcards` など）と
+   Flatpak の場所（`~/.var/app/<ID>/…`）を自動で探す
+3. Sunshine を入れ、`systemctl --user enable --now sunshine` で起動。デスクトップに自動でログインする設定にする
+   （ログインしていないと映せない）。NVIDIA は Sunshine の設定の Encoder を `nvenc` に。Wayland で映らないときは
+   `sudo setcap cap_sys_admin+p $(readlink -f $(which sunshine))`
+4. EmuStation の 設定 → リモートプレイ で、Sunshine のユーザー名・パスワードを入れて「登録する」
+5. Moonlight でサーバー（例 `192.168.50.49`）を追加してペアリングし、「EmuStation」を選ぶ
+
+`wmctrl` は、エミュの窓を閉じる（「エミュを終了」）のと、EmuStation を前に出すのに使う（無くても動くが、
+エミュは SIGTERM で終わらせることになる）。Alt+F4 はデスクトップの機能でエミュの窓が閉じる。
+トレイ（GNOME は AppIndicator の拡張機能）が使えないデスクトップでは、ウィンドウを閉じると EmuStation も終わる。
+
 ### Python 版（コマンドで使う）
 同期の動きの「正」として残してある（Android 版・Windows 版は、Python 版と全組み合わせで照合している）。
 

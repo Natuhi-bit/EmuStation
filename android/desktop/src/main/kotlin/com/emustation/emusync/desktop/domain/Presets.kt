@@ -1,12 +1,14 @@
 package com.emustation.emusync.desktop.domain
 
+import com.emustation.emusync.desktop.platform.isWindows
 import java.io.File
 
-/** Windows のエミュのプリセット。ターゲット名は Android と同じ（同じセーブを共有するため） */
+/** エミュのプリセット（Windows・Linux）。ターゲット名は Android と同じ（同じセーブを共有するため） */
 data class SystemPreset(
     val target: String,
     val machine: String,
     val emulator: String,
+    /** Windows の実行ファイルの名前 */
     val exeNames: List<String>,
     /** 起動の引数のひな形。{rom} をゲームのパスに置き換える */
     val args: String,
@@ -16,9 +18,14 @@ data class SystemPreset(
     val romHint: String,
     /** エミュの設定の画面に出す注意（なければ null） */
     val note: String? = null,
+    /** Linux の実行ファイルの名前（AppImage・Flatpak は、入れ方の説明を [linuxHint] に） */
+    val linuxExeNames: List<String> = emptyList(),
     /** セーブのフォルダの候補（エミュの exe の場所から探すものを含む） */
     val saveCandidates: (exeDir: File?) -> List<File>,
-)
+) {
+    /** 実行ファイルの欄に出す例（この OS のもの） */
+    val exeHint: String get() = (if (isWindows) exeNames else linuxExeNames).firstOrNull() ?: exeNames.first()
+}
 
 object Presets {
     /** DS のゲーム本体・アーカイブ（セーブと同じフォルダにあっても送らない）。all より前に置く（初期化の順番） */
@@ -28,47 +35,80 @@ object Presets {
     private val appData = File(System.getenv("APPDATA") ?: home.path)
     private val documents = File(home, "Documents")
 
+    // Linux（自宅のサーバーでリモートプレイを受けるとき）。ふつうに入れたもの・Flatpak の両方
+    private val xdgConfig = File(System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() } ?: File(home, ".config").path)
+    private val xdgData = File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: File(home, ".local/share").path)
+    private fun flatpak(id: String, sub: String) = File(home, ".var/app/$id/$sub")
+
     val all = listOf(
         SystemPreset(
             "psp", "PSP", "PPSSPP", listOf("PPSSPPWindows64.exe", "PPSSPPWindows.exe"),
             "\"{rom}\"", setOf("iso", "cso", "chd", "pbp", "zso", "elf"), emptyList(),
             "ISO / CSO / CHD のファイル",
-        ) { dir -> listOfNotNull(dir?.let { File(it, "memstick/PSP/SAVEDATA") }, File(documents, "PPSSPP/PSP/SAVEDATA")) },
+            linuxExeNames = listOf("PPSSPPSDL", "PPSSPPQt", "ppsspp"),
+        ) { dir ->
+            listOfNotNull(
+                dir?.let { File(it, "memstick/PSP/SAVEDATA") }, File(documents, "PPSSPP/PSP/SAVEDATA"),
+                File(xdgConfig, "ppsspp/PSP/SAVEDATA"), flatpak("org.ppsspp.PPSSPP", "config/ppsspp/PSP/SAVEDATA"),
+            )
+        },
         SystemPreset(
             "vita", "PS Vita", "Vita3K", listOf("Vita3K.exe"),
             "-r {rom}", emptySet(), emptyList(),
             "タイトル ID（例 PCSG00001）。Vita3K にインストール済みのもの",
-        ) { dir -> listOfNotNull(File(appData, "Vita3K/Vita3K/ux0/user/00/savedata"), dir?.let { File(it, "ux0/user/00/savedata") }) },
+            linuxExeNames = listOf("Vita3K"),
+        ) { dir ->
+            listOfNotNull(
+                File(appData, "Vita3K/Vita3K/ux0/user/00/savedata"), dir?.let { File(it, "ux0/user/00/savedata") },
+                File(xdgData, "Vita3K/Vita3K/ux0/user/00/savedata"),
+            )
+        },
         SystemPreset(
             "ps2", "PS2", "PCSX2", listOf("pcsx2-qt.exe", "pcsx2.exe"),
             // -batch：ゲームを閉じたら PCSX2 も終わる（終わったら送信するため）
             "-batch -- \"{rom}\"", setOf("iso", "chd", "cso", "bin", "gz", "zso", "mdf", "nrg"), listOf("*.bak"),
             "ISO / CHD などのファイル",
-        ) { dir -> listOfNotNull(File(documents, "PCSX2/memcards"), dir?.let { File(it, "memcards") }) },
+            linuxExeNames = listOf("pcsx2-qt", "pcsx2-Qt.AppImage"),
+        ) { dir ->
+            listOfNotNull(
+                File(documents, "PCSX2/memcards"), dir?.let { File(it, "memcards") },
+                File(xdgConfig, "PCSX2/memcards"), flatpak("net.pcsx2.PCSX2", "config/PCSX2/memcards"),
+            )
+        },
         SystemPreset(
             "ps3", "PS3", "RPCS3", listOf("rpcs3.exe"),
             // --no-gui：ゲームを閉じたら RPCS3 も終わる
             "--no-gui \"{rom}\"", setOf("bin", "iso"), emptyList(),
             "EBOOT.BIN（PS3_GAME\\USRDIR の中）または ISO",
-        ) { dir -> listOfNotNull(dir?.let { File(it, "dev_hdd0/home/00000001/savedata") }) },
+            linuxExeNames = listOf("rpcs3", "rpcs3.AppImage"),
+        ) { dir ->
+            listOfNotNull(
+                dir?.let { File(it, "dev_hdd0/home/00000001/savedata") },
+                File(xdgConfig, "rpcs3/dev_hdd0/home/00000001/savedata"), flatpak("net.rpcs3.RPCS3", "config/rpcs3/dev_hdd0/home/00000001/savedata"),
+            )
+        },
         SystemPreset(
             "nds", "DS", "melonDS", listOf("melonDS.exe"),
             "\"{rom}\"", setOf("nds", "dsi", "srl", "zip", "7z"), NDS_EXCLUDES,
             "NDS のファイル",
             note = "melonDS の設定（Config → Path settings → Save files）で、セーブの置き場所を決めて、そのフォルダを選んでください。" +
                 "セーブの名前はゲームのファイル名になるので、Android と同じファイル名にそろえてください",
-            saveCandidates = { dir -> listOfNotNull(File(documents, "melonDS/saves"), dir?.let { File(it, "saves") }) },
+            linuxExeNames = listOf("melonDS", "melonDS.AppImage"),
+            saveCandidates = { dir -> listOfNotNull(File(documents, "melonDS/saves"), dir?.let { File(it, "saves") }, File(home, "melonDS/saves")) },
         ),
         SystemPreset(
             "3ds", "3DS", "Azahar", listOf("azahar.exe", "azahar-qt.exe", "lime3ds.exe", "lime3ds-gui.exe", "citra-qt.exe"),
             "\"{rom}\"", setOf("3ds", "cci", "cxi", "3dsx", "app"), listOf("*/content/*"),
             "3DS / CCI / CXI のファイル（復号済みのもの）",
             note = "インストールしたゲーム（CIA）も、セーブはこのフォルダに入ります（ゲーム本体は送りません）",
+            linuxExeNames = listOf("azahar", "azahar.AppImage"),
             saveCandidates = { dir ->
                 val sub = "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000"
                 listOfNotNull(
                     dir?.let { File(it, "user/$sub") }, // ポータブル版
                     File(appData, "Azahar/$sub"), File(appData, "Lime3DS/$sub"), File(appData, "Citra/$sub"),
+                    File(xdgData, "azahar-emu/$sub"), flatpak("org.azahar_emu.Azahar", "data/azahar-emu/$sub"),
+                    File(xdgData, "lime3ds-emu/$sub"), File(xdgData, "citra-emu/$sub"),
                 )
             },
         ),
@@ -77,11 +117,13 @@ object Presets {
             // -b：ゲームを閉じたら Dolphin も終わる（終わったら送信するため）
             "-b -e \"{rom}\"", setOf("iso", "wbfs", "rvz", "wia", "gcz", "ciso", "dol", "elf"), emptyList(),
             "ISO / WBFS / RVZ のファイル",
+            linuxExeNames = listOf("dolphin-emu"),
             saveCandidates = { dir ->
                 val sub = "Wii/title/00010000"
                 listOfNotNull(
                     dir?.let { File(it, "User/$sub") }, // ポータブル版（portable.txt）
                     File(appData, "Dolphin Emulator/$sub"), File(documents, "Dolphin Emulator/$sub"),
+                    File(xdgData, "dolphin-emu/$sub"), flatpak("org.DolphinEmu.dolphin-emu", "data/dolphin-emu/$sub"),
                 )
             },
         ),

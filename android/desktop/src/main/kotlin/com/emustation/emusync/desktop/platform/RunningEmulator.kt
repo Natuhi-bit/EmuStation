@@ -54,14 +54,15 @@ object RunningEmulator {
     fun pids(): Set<Long> = alive().map { it.pid() }.toSet()
 
     /**
-     * 終わらせる：まず窓を閉じる（Windows は WM_CLOSE、ほかは SIGTERM。いつもの終了と同じ）。
+     * 終わらせる：まず窓を閉じる（Windows は WM_CLOSE、Linux は wmctrl。閉じられなければ SIGTERM。いつもの終了と同じ）。
      * [graceMs] たっても残っていれば強制終了する。終わったら true
      */
     fun close(graceMs: Long = 8_000, windows: WindowCloser = defaultCloser): Boolean {
         val procs = alive()
         if (procs.isEmpty()) return true
-        val closed = if (isWindows) runCatching { windows.closeWindowsOf(procs.map { it.pid() }.toSet()) }.getOrDefault(0) else 0
-        if (!isWindows || closed == 0) procs.forEach { runCatching { it.destroy() } }
+        val closed = runCatching { windows.closeWindowsOf(procs.map { it.pid() }.toSet()) }.getOrDefault(0)
+        // 窓を閉じられなかったら（窓がない・Linux で wmctrl がない）、SIGTERM（Windows は終了の依頼）
+        if (closed == 0) procs.forEach { runCatching { it.destroy() } }
         val until = System.currentTimeMillis() + graceMs
         while (System.currentTimeMillis() < until) {
             if (alive().isEmpty()) return true
@@ -77,9 +78,9 @@ object RunningEmulator {
         return alive().isEmpty()
     }
 
-    /** Windows：そのプロセスの、見えている窓すべてに WM_CLOSE を送る */
+    /** Windows：そのプロセスの、見えている窓すべてに WM_CLOSE を送る。Linux：wmctrl で閉じる */
     val defaultCloser = WindowCloser { pids ->
-        if (!isWindows) return@WindowCloser 0
+        if (!isWindows) return@WindowCloser LinuxWindows.closeWindowsOf(pids)
         val targets = mutableListOf<WinDef.HWND>()
         User32.INSTANCE.EnumWindows({ hwnd, _: Pointer? ->
             val pid = IntByReference()

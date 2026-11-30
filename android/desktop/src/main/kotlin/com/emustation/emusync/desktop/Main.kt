@@ -86,7 +86,9 @@ fun main(args: Array<String>) {
     app.startPeriodic()
     // まだ情報とカバーを調べていないゲーム（この機能より前に追加したものなど）を調べる
     app.fetchInfo()
-    val startHidden = "--minimized" in args && app.config.value.startMinimized
+    // トレイ（Linux はデスクトップによっては使えない。GNOME は AppIndicator の拡張機能が要る）。使えないときは、閉じたら終わる
+    val trayOk = runCatching { java.awt.SystemTray.isSupported() }.getOrDefault(false)
+    val startHidden = "--minimized" in args && app.config.value.startMinimized && trayOk
     val icon = BitmapPainter(
         Image.makeFromEncoded(Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")!!.readBytes()).toComposeImageBitmap(),
     )
@@ -176,7 +178,7 @@ fun main(args: Array<String>) {
             }
         }
 
-        Tray(
+        if (trayOk) Tray(
             icon = icon,
             state = tray,
             tooltip = "EmuStation",
@@ -192,7 +194,7 @@ fun main(args: Array<String>) {
         // 閉じたらトレイに残す。ウィンドウは作り直す（隠すだけだと、描画のためのメモリ（画面の大きさの画像・GPU のキャッシュ）を持ち続けるため）。
         // ウィンドウが無くても、上の通知を受け取る LaunchedEffect があるのでアプリは終わらない。大きさ・位置・全画面は windowState が覚えている
         if (visible) Window(
-            onCloseRequest = { visible = false },
+            onCloseRequest = { if (trayOk) visible = false else { single.release(); exitApplication() } },
             title = "EmuStation",
             icon = icon,
             state = windowState,

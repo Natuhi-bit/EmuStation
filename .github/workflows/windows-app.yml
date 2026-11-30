@@ -1,5 +1,5 @@
-# Windows 版 EmuStation のインストーラーを作る（Windows の環境でビルドする）
-# 結果は Actions の実行の「Artifacts」から EmuStation-setup をダウンロードする
+# Windows 版 EmuStation のインストーラーと Linux 版の .deb を作る
+# 結果は Actions の実行の「Artifacts」から EmuStation-setup（Windows）・EmuStation-linux-deb（Linux）をダウンロードする
 name: Windows app
 
 on:
@@ -55,3 +55,24 @@ jobs:
         with:
           name: EmuStation-setup
           path: android/desktop/packaging/output/*.exe
+
+  # Linux 版（自宅のサーバーで動かし、Sunshine でリモートプレイを受ける）。
+  # 古めの Ubuntu で作る（依存パッケージの名前が、新しい Ubuntu でも通る形になる）。結果は EmuStation-linux-deb
+  linux-deb:
+    runs-on: ubuntu-22.04
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: .deb を作る
+        working-directory: android
+        run: |
+          sudo apt-get install -y fakeroot
+          ./gradlew --no-daemon :desktop:packageDeb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EmuStation-linux-deb
+          path: android/desktop/build/compose/binaries/main/deb/*.deb

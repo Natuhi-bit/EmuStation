@@ -108,6 +108,8 @@ object RomReader {
             savePath?.let { p -> generateSequence(File(p)) { it.parentFile }.firstOrNull { it.name.equals("ux0", true) }?.let(::add) }
             emulatorExe?.let { add(File(File(it).parentFile, "ux0")) }
             System.getenv("APPDATA")?.let { add(File(it, "Vita3K/Vita3K/ux0")) }
+            // Linux
+            add(File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: (System.getProperty("user.home") + "/.local/share"), "Vita3K/Vita3K/ux0"))
         }
         val sys = ux0s.map { File(it, "app/$id/sce_sys") }.firstOrNull { File(it, "param.sfo").isFile }
         val sfo = sys?.let { ParamSfo.parse(File(it, "param.sfo").readBytes()) }

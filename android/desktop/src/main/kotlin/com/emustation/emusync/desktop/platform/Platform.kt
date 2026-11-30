@@ -9,8 +9,12 @@ import java.util.Base64
 import kotlin.concurrent.thread
 
 val isWindows: Boolean = System.getProperty("os.name").startsWith("Windows")
+val isLinux: Boolean = System.getProperty("os.name").startsWith("Linux")
 
-/** データの置き場所。Windows は %APPDATA%\emusync（アプリの名前を EmuStation に変える前からの場所のまま。設定とゲームをそのまま使うため）。テストでは EMUSYNC_DESKTOP_HOME で変えられる */
+/**
+ * データの置き場所。Windows は %APPDATA%\emusync（アプリの名前を EmuStation に変える前からの場所のまま。設定とゲームをそのまま使うため）。
+ * Linux は ~/.config/emusync-desktop（自分だけが読めるようにする。トークンが入るため）。テストでは EMUSYNC_DESKTOP_HOME で変えられる
+ */
 object AppPaths {
     val root: File by lazy {
         val override = System.getenv("EMUSYNC_DESKTOP_HOME")
@@ -19,13 +23,18 @@ object AppPaths {
             isWindows -> File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "emusync")
             else -> File(System.getProperty("user.home"), ".config/emusync-desktop")
         }
-        dir.apply { mkdirs() }
+        dir.apply {
+            mkdirs()
+            if (!isWindows && override == null) runCatching {
+                java.nio.file.Files.setPosixFilePermissions(toPath(), java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"))
+            }
+        }
     }
 }
 
 /**
  * トークンなどの秘密を、この Windows ユーザーだけが読める形にする（DPAPI）。
- * Windows 以外（開発・テスト用）では Base64 にするだけ。
+ * Windows 以外では Base64 にするだけ（Linux はデータのフォルダを自分だけが読めるようにして守る）。
  */
 object SecretBox {
     fun protect(plain: String): String =
@@ -44,7 +53,10 @@ object SecretBox {
     }.getOrNull()
 }
 
-/** Windows にサインインしたときに起動する（HKCU の Run キー） */
+/**
+ * サインインしたときに起動する。
+ * Windows は HKCU の Run キー、Linux は ~/.config/autostart/emustation.desktop（デスクトップにログインしたとき）
+ */
 object Autostart {
     private const val KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"
     private const val NAME = "EmuStation"
@@ -55,12 +67,38 @@ object Autostart {
     /** インストールしたアプリの exe（jpackage が設定する）。開発中は null */
     val exePath: String? get() = System.getProperty("jpackage.app-path")
 
-    val supported: Boolean get() = isWindows && exePath != null
+    val supported: Boolean get() = (isWindows || isLinux) && exePath != null
 
-    fun isEnabled(): Boolean = supported && runReg("query", KEY, "/v", NAME) == 0
+    /** Linux の自動起動の登録ファイル */
+    internal fun desktopFile(home: File = File(System.getProperty("user.home"))): File {
+        val config = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }?.let(::File) ?: File(home, ".config")
+        return File(config, "autostart/emustation.desktop")
+    }
+
+    /** Linux の自動起動の登録ファイルの中身 */
+    internal fun desktopEntry(exe: String): String = """
+        [Desktop Entry]
+        Type=Application
+        Name=EmuStation
+        Comment=エミュのセーブを自宅サーバーと同期するランチャー
+        Exec="$exe" --minimized
+        Terminal=false
+        X-GNOME-Autostart-enabled=true
+    """.trimIndent() + "\n"
+
+    fun isEnabled(): Boolean = when {
+        !supported -> false
+        isWindows -> runReg("query", KEY, "/v", NAME) == 0
+        else -> desktopFile().isFile
+    }
 
     fun set(enabled: Boolean): Boolean {
         if (!supported) return false
+        if (!isWindows) return runCatching {
+            val f = desktopFile()
+            if (enabled) f.apply { parentFile.mkdirs() }.writeText(desktopEntry(exePath!!)) else f.delete()
+            isEnabled() == enabled
+        }.getOrDefault(false)
         runReg("delete", KEY, "/v", OLD_NAME, "/f")
         return if (enabled) {
             runReg("add", KEY, "/v", NAME, "/t", "REG_SZ", "/d", "\"$exePath\" --minimized", "/f") == 0
