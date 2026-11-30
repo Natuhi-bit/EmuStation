@@ -246,8 +246,22 @@ GPU（NVIDIA なら NVENC）で映像を圧縮するので、サーバーにデ�
 2. エミュを入れる（.deb・AppImage・Flatpak のどれでもよい）。Flatpak は `/var/lib/flatpak/exports/bin/<ID>`
    （例 `net.pcsx2.PCSX2`）を実行ファイルに選ぶ。セーブのフォルダは、ふつうの場所（`~/.config/PCSX2/memcards` など）と
    Flatpak の場所（`~/.var/app/<ID>/…`）を自動で探す
-3. Sunshine を入れ、`systemctl --user enable --now sunshine` で起動。デスクトップに自動でログインする設定にする
-   （ログインしていないと映せない）。NVIDIA は Sunshine の設定の Encoder を `nvenc` に。Wayland で映らないときは
+3. Sunshine を apt で入れる（Flatpak は KMS での画面の取り込みに対応していないので使わない）。
+   root ではなく、デスクトップにログインするユーザーで実行する
+   ```bash
+   curl -1sLf 'https://dl.cloudsmith.io/public/lizardbyte/stable/cfg/setup/bash.deb.sh' | sudo -E bash
+   ```
+   ```bash
+   sudo apt update && sudo apt install sunshine
+   ```
+   ```bash
+   sudo usermod -aG input $USER
+   ```
+   ```bash
+   systemctl --user --now enable app-dev.lizardbyte.app.Sunshine
+   ```
+   デスクトップに自動でログインする設定にする（ログインしていないと映せない）。設定画面は `https://localhost:47990`。
+   NVIDIA は Sunshine の設定の Encoder を `nvenc` に。Wayland で映らないときは
    `sudo setcap cap_sys_admin+p $(readlink -f $(which sunshine))`
 4. EmuStation の 設定 → リモートプレイ で、Sunshine のユーザー名・パスワードを入れて「登録する」
 5. Moonlight でサーバー（例 `192.168.50.49`）を追加してペアリングし、「EmuStation」を選ぶ
