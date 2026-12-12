@@ -739,7 +739,10 @@ fun ConflictsPanel(app: AppController, target: String, onClose: () -> Unit) {
                     }
                     Column(Modifier.weight(1f)) {
                         Label("サーバー")
-                        Note(s?.let { "v${it.version}・${it.device}・${formatTime((it.updatedAt * 1000).toLong())}・${formatSize(it.size)}" } ?: "v${cf.serverVersion}")
+                        Note(
+                            s?.let { "v${it.version}・${it.device}・${formatTime((it.updatedAt * 1000).toLong())}・${formatSize(it.size)}" }
+                                ?: if (cf.serverVersion == 0) "ありません" else "v${cf.serverVersion}",
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

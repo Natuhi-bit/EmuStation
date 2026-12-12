@@ -200,14 +200,21 @@ def local_path(t: Target, rel: str) -> Path:
     return t.root.joinpath(*rel.split("/"))
 
 
-def atomic_write(p: Path, data: bytes) -> None:
+def atomic_write(p: Path, data: bytes, before_replace=None) -> None:
+    """一時ファイルに書いて置き換える。before_replace は置き換える直前に呼ぶ（例外を投げたら置き換えない）"""
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + TMP_SUFFIX)
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, p)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if before_replace:
+            before_replace()
+        os.replace(tmp, p)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 class State:
@@ -268,6 +275,20 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
         tombstones = {k: v for k, v in tombstones.items() if k == t.remote_name}
     state = State(cfg.state_dir, t.name)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    # 前に同期したフォルダがない（SD カードが外れている・フォルダの場所が変わったなど）ときは、何もしない。
+    # 作り直して受信すると、あとで元のフォルダが戻ったときに、記録と中身が合わなくなる
+    # （古いセーブを新しい版として送ったり、利用者が消していないファイルをサーバーから消したりする）
+    if not t.single_file and not t.root.is_dir() and state.data:
+        res.errors.append(f"同期するフォルダが見つかりません: {t.root}（SD カードが外れている・フォルダの場所が変わったなど）")
+        return res
+
+    def check_unchanged(rel: str) -> None:
+        """手元のファイルを上書き・削除する直前に、走査したあとで書き換えられていないか確かめる
+        （同期の最中にエミュがセーブを書いたら、その新しいセーブを消してしまわないように）"""
+        p = local_path(t, rel)
+        now = sha256_file(p) if p.is_file() else None
+        if now != local.get(rel):
+            raise RuntimeError(f"同期の途中で手元のファイルが書き換えられました。もう一度同期してください: {rel}")
 
     def backup_local(rel: str) -> None:
         src = local_path(t, rel)
@@ -280,7 +301,7 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
             res.downloaded.append(rel)
             return
         data, ver, sha = api.download(prefix + rel)
-        atomic_write(local_path(t, rel), data)
+        atomic_write(local_path(t, rel), data, before_replace=lambda: check_unchanged(rel))
         state.data[rel] = {"sha256": sha, "version": ver}
         res.downloaded.append(rel)
 
@@ -303,6 +324,7 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
             do_upload(rel, r["version"])          # サーバーには履歴が残るので失われない
         elif prefer == "remote" and do_pull:
             if not dry_run:
+                check_unchanged(rel)
                 backup_local(rel)                 # 手元の版は backups/ に退避
             do_download(rel, r)
         else:
@@ -346,6 +368,7 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
         if dry_run:
             res.deleted_local.append(rel)
             return
+        check_unchanged(rel)
         backup_local(rel)
         local_path(t, rel).unlink()
         state.data.pop(rel, None)
@@ -372,16 +395,52 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
     # 消したとは扱わず、手元にないファイルとして扱う（取得もする同期なら、サーバーから取り戻す）
     block_deletes = (not t.root.is_dir()) or not local or (
         len(deletions) > MASS_DELETE_MIN and len(deletions) * 2 >= len(state.data))
+    use_local = prefer == "local" and do_push
+    use_remote = prefer == "remote" and do_pull
+
+    def in_conflicted_save(a: str) -> str | None:
+        """競合しているセーブ（unit_of）のファイルの扱い。None なら何もしない。
+        - 解決しないとき：何も送受信・削除しない（片方だけで変わった・増えた・消えたファイルも。セーブの中身が混ざらないように）
+        - --prefer local：サーバーのセーブを手元のセーブにそろえる（手元にないファイルはサーバーから消す。履歴には残る）
+        - --prefer remote：手元のセーブをサーバーのセーブにそろえる（サーバーにないファイルは backups に退避して消す）"""
+        if a in ("same", "forget", "conflict"):
+            return a
+        if a in ("up", "down"):
+            return "same_save"
+        if a == "pull_new":
+            if use_remote:
+                return "pull_new"
+            if use_local:
+                return None if block_deletes else "delete_remote"
+            return "same_save"
+        if a == "push_new":
+            return "push_new" if use_local else "remove_local" if use_remote else "hold"
+        if a == "delete_local":
+            return "delete_local" if use_remote else "push_new" if use_local else None
+        if a == "delete_remote":
+            if use_local:
+                return None if block_deletes else "delete_remote"
+            return "pull_new" if use_remote else None
+        return a
+
     for rel in rels:
         try:
             a = actions[rel]
             r = remote.get(rel)
-            if a in ("delete_local", "delete_remote") and unit_of(rel) in conflicted:
-                continue
-            if a == "delete_remote" and block_deletes:
+            if unit_of(rel) in conflicted:
+                a = in_conflicted_save(a)
+                if a is None:
+                    continue
+            elif a == "delete_remote" and block_deletes:
                 a = "pull_new"
-            if a in ("up", "down") and unit_of(rel) in conflicted:
+            if a == "same_save":
                 conflict(rel, r, same_save=True)
+            elif a == "hold":
+                # 手元にしかないファイル。送らずに止めておく（送ると、サーバーのセーブの中身が混ざる）
+                res.conflicts.append(f"{rel}（同じセーブのほかのファイルが競合）")
+            elif a == "remove_local":
+                if do_pull:
+                    delete_local(rel)
             elif a == "forget":
                 if not dry_run:
                     state.data.pop(rel, None)

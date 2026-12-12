@@ -88,6 +88,8 @@ class JavaLocalFs(
 
     override fun rootExists(target: SyncTarget): Boolean = File(target.root).isDirectory
 
+    override fun currentSha256(path: String): String? = File(path).takeIf { it.isFile }?.let(::sha256)
+
     override fun prepareUpload(path: String): UploadContent {
         val f = File(path)
         val size = f.length()

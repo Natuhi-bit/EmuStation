@@ -4,6 +4,8 @@
 1つのファイル "SAVE/f.bin" について、次の組み合わせをすべて試す。
   手元の内容 × サーバーの内容と版 × base（前回同期の状態） × モード × prefer × dry-run × 競り合い
 「競り合い」は、manifest を取ったあとで他の端末がサーバーを更新した状態（送信すると 409 になる）。
+「同じセーブの競合」（anchor）は、同じセーブ（同じフォルダ）のほかのファイル "SAVE/a.bin" が競合している状態
+（そのセーブは、解決しない限り何も送受信・削除しない。--prefer ではセーブ全体をそろえる）。
 
 通信は偽の Api に差し替え、ファイル操作は本物の一時フォルダで行う。
 
@@ -30,6 +32,8 @@ import emusync  # noqa: E402
 TARGET = "psp"
 REL = "SAVE/f.bin"
 PATH = f"{TARGET}/{REL}"
+ANCHOR = "SAVE/a.bin"
+ANCHOR_PATH = f"{TARGET}/{ANCHOR}"
 CONTENTS = {c: c.encode() * 3 for c in "XYZW"}  # W は競り合いで他の端末が書く内容
 
 
@@ -98,7 +102,7 @@ class FakeApi:
         return Resp(200, {"path": path, "version": cv + 1, "sha256": sha(data)})
 
 
-def run_case(local, remote, base, mode, prefer, dry, race, tomb=None) -> dict:
+def run_case(local, remote, base, mode, prefer, dry, race, tomb=None, anchor=False) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         root = tmp / "root"
@@ -108,12 +112,20 @@ def run_case(local, remote, base, mode, prefer, dry, race, tomb=None) -> dict:
             f = root / REL
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(CONTENTS[local])
+        st_data = {}
         if base:
+            st_data[REL] = {"sha256": sha(CONTENTS[base[0]]), "version": base[1]}
+        if anchor:  # 同じセーブの a.bin は、両方で変わって競合（手元 X・サーバー Y v2・前回 Z v1）
+            (root / ANCHOR).parent.mkdir(parents=True, exist_ok=True)
+            (root / ANCHOR).write_bytes(CONTENTS["X"])
+            st_data[ANCHOR] = {"sha256": sha(CONTENTS["Z"]), "version": 1}
+        if st_data:
             (state_dir / "state").mkdir(parents=True)
-            (state_dir / "state" / f"{TARGET}.json").write_text(json.dumps(
-                {REL: {"sha256": sha(CONTENTS[base[0]]), "version": base[1]}}))
+            (state_dir / "state" / f"{TARGET}.json").write_text(json.dumps(st_data))
 
         view = {PATH: (CONTENTS[remote[0]], remote[1])} if remote else {}
+        if anchor:
+            view[ANCHOR_PATH] = (CONTENTS["Y"], 2)
         actual = dict(view)
         if race and remote:
             actual[PATH] = (CONTENTS["W"], remote[1] + 1)
@@ -132,11 +144,22 @@ def run_case(local, remote, base, mode, prefer, dry, race, tomb=None) -> dict:
         backups = sorted(LETTER[sha(p.read_bytes())]
                          for p in (state_dir / "backups").rglob("*") if p.is_file())
         server = actual.get(PATH)
-        return {
+        extra = {}
+        if anchor:  # 同じセーブの a.bin がどうなったか
+            af = root / ANCHOR
+            ast = emusync.State(state_dir, TARGET).data.get(ANCHOR)
+            asv = actual.get(ANCHOR_PATH)
+            extra = {
+                "anchorLocal": LETTER[sha(af.read_bytes())] if af.is_file() else None,
+                "anchorServer": [LETTER[sha(asv[0])], asv[1]] if asv else None,
+                "anchorBase": [LETTER[ast["sha256"]], ast["version"]] if ast else None,
+            }
+        return extra | {
             "uploaded": res.uploaded,
             "downloaded": res.downloaded,
             # 409 の競合は文言付きで記録されるので、種類に直す
-            "conflicts": [[c.split("（")[0], "UPLOAD_REJECTED" if "（" in c else "BOTH_CHANGED"]
+            "conflicts": [[c.split("（")[0],
+                           "SAME_SAVE" if "同じセーブ" in c else "UPLOAD_REJECTED" if "（" in c else "BOTH_CHANGED"]
                           for c in res.conflicts],
             "errors": len(res.errors),
             "uploadBaseVersions": api.uploads,
@@ -159,17 +182,20 @@ def main():
     prefers = [None, "LOCAL", "REMOTE"]
     cases = []
     tombs = [None, 1, 2]  # サーバーで消した印（消したときの版）。サーバーにないときだけ
-    for local, remote, base, mode, prefer, dry, race, tomb in itertools.product(
-            locals_, remotes, bases, modes, prefers, [False, True], [False, True], tombs):
+    for anchor, local, remote, base, mode, prefer, dry, race, tomb in itertools.product(
+            [False, True], locals_, remotes, bases, modes, prefers, [False, True], [False, True], tombs):
         if race and not remote:
             continue
         if tomb is not None and remote:
             continue
+        inp = {"local": local, "remote": list(remote) if remote else None,
+               "base": list(base) if base else None, "mode": mode, "prefer": prefer,
+               "dryRun": dry, "race": race, "tomb": tomb}
+        if anchor:
+            inp["anchor"] = True
         cases.append({
-            "input": {"local": local, "remote": list(remote) if remote else None,
-                      "base": list(base) if base else None, "mode": mode, "prefer": prefer,
-                      "dryRun": dry, "race": race, "tomb": tomb},
-            "expected": run_case(local, remote, base, mode, prefer, dry, race, tomb),
+            "input": inp,
+            "expected": run_case(local, remote, base, mode, prefer, dry, race, tomb, anchor),
         })
     json.dump({"python": sys.version.split()[0], "target": TARGET, "rel": REL,
                "contents": {k: v.decode() for k, v in CONTENTS.items()}, "cases": cases},

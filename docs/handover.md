@@ -83,6 +83,7 @@ systemd は `ProtectSystem=strict` なので、バックアップ先に書くに
 
 | コミット | 内容 | 実機での確認 |
 |---|---|---|
+| （このコミット） | 同期の不整合を直す（でたらめなテストで見つけた 3 件）：競合したセーブの片方にしかないファイルを送受信していた（セーブが混ざる）／同期の最中にエミュが書いたセーブを受信で上書きしていた／SD カードが外れているとフォルダを作り直して受信し、戻ったときに古いセーブを送ったり消していないファイルを消したりしていた。Kotlin・Python とも | ★ |
 | （72b03d7 の次） | Linux 版（.deb）：自宅のサーバーで EmuStation を動かし、Sunshine に登録してリモートプレイを受ける | ★ サーバー（NVIDIA・デスクトップあり）で未確認 |
 | 72b03d7 | Windows 版のメモリを抑える（JVM の設定・トレイでウィンドウを破棄・カバーを縮める・データベースを手放す） | ★ |
 | 729cbae | リモートプレイ：コントローラーが効かない（窓が入力を受け取れていなかった）→ `AttachThreadInput` で前に出す。Moonlight で「アプリを終了」したら最小化（Sunshine の登録を detached＋prep-cmd の undo に） | ★ |
@@ -132,7 +133,15 @@ cd android && ./gradlew :app:assembleDebug
 cd server && python -m pytest tests -q
 ```
 
-- 最後の全体の結果：desktop 70 件（スキップ 3）、Android のホーム画面 13 件、サーバー 36 件が通過。
+- 最後の全体の結果：core 103 件（スキップ 19）、desktop 94 件（スキップ 3）、Android 135 件（スキップ 22）、サーバー 41 件が通過。
+- **同期のでたらめなテスト**（`SyncFuzzTest`・`SyncFuzzWorld`）：3 台の端末が、書き換え・削除・フォルダが空になる・SD カードが外れる・同期
+  （つながりが切れる・記録を保存する前に落ちる・ほかの端末の割り込み・同期の最中のエミュの書き込み）をでたらめに繰り返し、
+  1 手ごとに「セーブが消えない（履歴・端末・conflicts・backups のどこかから取り出せる）」「競合したセーブを混ぜない」
+  「利用者が消したものだけサーバーから消す」「書きかけが残らない」「きれいに終わったら手元＝サーバー」、最後に全部そろうことを確かめる。
+  既定 200 通り。`SYNC_FUZZ_SEEDS=1500` などで増やせる。失敗したら `SYNC_FUZZ_SEED=<seed>` で再現、`SYNC_FUZZ_COLLECT=1` で種類ごとにまとめる。
+  本物のサーバーでは Python 版を 1 台混ぜて動かす（`RealServerFuzzTest`。`android/scripts/server-integration.sh`）
+- Python 版との判定の照合（`decision_cases.json`）は 2916 通り（同じセーブのほかのファイルが競合している場合を含む）。
+  Python 版の判定を変えたら `python3 android/scripts/gen_decision_cases.py > android/core/src/test/resources/decision_cases.json`
 - 画面のテストは画像を `android/desktop/build/screenshots/`・`android/app/build/screenshots/` に出す。
 - Maven Central が 429 を返すときは `~/.gradle/init.d/maven-mirror.gradle`（gcp のミラー）を使う。
 

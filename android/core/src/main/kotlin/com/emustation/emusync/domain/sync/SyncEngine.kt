@@ -70,6 +70,18 @@ class SyncEngine(
 
         /** 両方で消えている → 前回の同期の記録を消す */
         FORGET,
+
+        /**
+         * 競合しているセーブの、手元にしかないファイル。送らずに止めておく（送ると、サーバーのセーブの中身が混ざる）。
+         * 競合として知らせる（サーバーにないので、サーバー版の写しはない）
+         */
+        HOLD,
+
+        /**
+         * 競合を「サーバーを使う」で解決するときの、手元にしかないファイル。セーブをサーバーのものにそろえるため、
+         * backups に退避してから手元から消す
+         */
+        REMOVE_LOCAL,
     }
 
     private inner class Run(
@@ -95,12 +107,22 @@ class SyncEngine(
 
         fun localPath(rel: String) = joinPath(t.root, rel)
 
+        /** 走査した時点の手元（相対パス → SHA-256） */
+        var scanned: Map<String, String> = emptyMap()
+
         suspend fun execute(): SyncResult {
             val local = fs.scan(t)
+            scanned = local
+            base += baseStore.load(t.name)
+            // 前に同期したフォルダがない（SD カードが外れている・フォルダの場所が変わったなど）ときは、何もしない。
+            // 作り直して受信すると、あとで元のフォルダが戻ったときに、記録と中身が合わなくなる
+            // （古いセーブを新しい版として送ったり、利用者が消していないファイルをサーバーから消したりする）
+            if (!fs.rootExists(t) && base.isNotEmpty()) {
+                throw java.io.IOException("同期するフォルダが見つかりません: ${t.root}（SD カードが外れている・フォルダの場所が変わったなど）")
+            }
             val m = remote.manifestWithDeletions(prefix)
             val remoteFiles = m.files
             tombstones = m.deleted
-            base += baseStore.load(t.name)
             val firstSync = base.isEmpty()
 
             val all = local.keys + remoteFiles.keys + base.keys
@@ -123,9 +145,11 @@ class SyncEngine(
             for (rel in rels) {
                 try {
                     var a = actions.getValue(rel)
-                    if ((a == Action.UP || a == Action.DOWN) && unitOf(rel) in conflicted) a = Action.SAME_SAVE
-                    if ((a == Action.DELETE_LOCAL || a == Action.DELETE_REMOTE) && unitOf(rel) in conflicted) continue
-                    if (a == Action.DELETE_REMOTE && blockDeletes) a = Action.PULL_NEW
+                    if (unitOf(rel) in conflicted) {
+                        a = inConflictedSave(a, blockDeletes) ?: continue
+                    } else if (a == Action.DELETE_REMOTE && blockDeletes) {
+                        a = Action.PULL_NEW
+                    }
                     act(rel, a, local[rel], remoteFiles[rel])
                 } catch (e: CancellationException) {
                     throw e
@@ -144,6 +168,53 @@ class SyncEngine(
                 deletedLocal = deletedLocal.toList(),
                 deletedRemote = deletedRemote.toList(),
             )
+        }
+
+        /**
+         * 競合しているセーブ（[unitOf]）のファイルの扱い。null なら何もしない。
+         * - 解決しないとき：何も送受信・削除しない（片方だけで変わった・増えた・消えたファイルも。セーブの中身が混ざらないように）
+         * - 「手元を使う」：サーバーのセーブを、手元のセーブにそろえる（手元にないファイルはサーバーから消す。履歴には残る）
+         * - 「サーバーを使う」：手元のセーブを、サーバーのセーブにそろえる（サーバーにないファイルは backups に退避して消す）
+         */
+        fun inConflictedSave(a: Action, blockDeletes: Boolean): Action? {
+            val useLocal = prefer == Prefer.LOCAL && mode.push
+            val useRemote = prefer == Prefer.REMOTE && mode.pull
+            return when (a) {
+                Action.SAME, Action.FORGET, Action.CONFLICT -> a
+                Action.UP, Action.DOWN -> Action.SAME_SAVE
+                Action.PULL_NEW -> when {
+                    useRemote -> Action.PULL_NEW
+                    useLocal -> if (blockDeletes) null else Action.DELETE_REMOTE
+                    else -> Action.SAME_SAVE
+                }
+                Action.PUSH_NEW -> when {
+                    useLocal -> Action.PUSH_NEW
+                    useRemote -> Action.REMOVE_LOCAL
+                    else -> Action.HOLD
+                }
+                Action.DELETE_LOCAL -> when {
+                    useRemote -> Action.DELETE_LOCAL
+                    useLocal -> Action.PUSH_NEW
+                    else -> null
+                }
+                Action.DELETE_REMOTE -> when {
+                    useLocal && !blockDeletes -> Action.DELETE_REMOTE
+                    useRemote -> Action.PULL_NEW
+                    else -> null
+                }
+                Action.SAME_SAVE, Action.HOLD, Action.REMOVE_LOCAL -> a
+            }
+        }
+
+        /**
+         * 手元のファイルを上書き・削除する直前に、走査したあとで書き換えられていないか確かめる
+         * （同期の最中にエミュがセーブを書いたら、その新しいセーブを消してしまわないように）
+         */
+        fun checkUnchangedSinceScan(rel: String) {
+            if (fs.currentSha256(localPath(rel)) != scanned[rel]) {
+                fs.forgetHash(t, rel)
+                throw IllegalStateException("同期の途中で手元のファイルが書き換えられました。もう一度同期してください: $rel")
+            }
         }
 
         /** 設計書 §4.2 の判定 */
@@ -184,6 +255,8 @@ class SyncEngine(
                 Action.DELETE_LOCAL -> if (mode.pull) deleteLocal(rel)
                 Action.DELETE_REMOTE -> if (mode.push) deleteRemote(rel, r!!)
                 Action.FORGET -> if (!dryRun) base.remove(rel)
+                Action.HOLD -> conflicts += SyncConflict(rel, SyncConflict.Kind.SAME_SAVE, 0, null, null)
+                Action.REMOVE_LOCAL -> if (mode.pull) deleteLocal(rel)
             }
         }
 
@@ -193,6 +266,7 @@ class SyncEngine(
                 deletedLocal += rel
                 return
             }
+            checkUnchangedSinceScan(rel)
             fs.copy(localPath(rel), joinPath(appDir, "backups/${t.name}/$stamp/$rel"))
             fs.delete(localPath(rel))
             fs.forgetHash(t, rel)
@@ -224,7 +298,11 @@ class SyncEngine(
                 downloaded += rel
                 return
             }
-            val d = writeAtomic(localPath(rel)) { out -> remote.download(prefix + rel, out) }
+            val d = writeAtomic(localPath(rel)) { out ->
+                val got = remote.download(prefix + rel, out)
+                checkUnchangedSinceScan(rel) // 受け取っている間に書き換えられていないか（置き換える直前に確かめる）
+                got
+            }
             base[rel] = BaseEntry(d.sha256, d.version)
             fs.forgetHash(t, rel)
             downloaded += rel
@@ -256,6 +334,7 @@ class SyncEngine(
                 upload(rel, r.version) // サーバーの旧版は履歴に残るので失われない
             } else if (prefer == Prefer.REMOTE && mode.pull) {
                 if (!dryRun) { // 手元の版は backups/ に退避する
+                    checkUnchangedSinceScan(rel)
                     fs.copy(localPath(rel), joinPath(appDir, "backups/${t.name}/$stamp/$rel"))
                 }
                 download(rel)

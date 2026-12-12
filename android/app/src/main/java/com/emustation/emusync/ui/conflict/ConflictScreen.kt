@@ -176,7 +176,10 @@ private fun ConflictCard(item: ConflictItem, state: ConflictUiState, actions: Co
                 }
                 Side(Modifier.weight(1f), stringResource(R.string.conflict_server)) {
                     val s = item.server
-                    if (s == null) {
+                    if (s == null && item.entity.serverVersion == 0) {
+                        // 手元にしかないファイル（同じセーブのほかのファイルが競合したので、送らずに止めた）
+                        Line(stringResource(R.string.conflict_local_missing))
+                    } else if (s == null) {
                         Line(stringResource(R.string.conflict_server_version, item.entity.serverVersion))
                         if (state.server is ServerView.Loading) Line(stringResource(R.string.loading))
                     } else {

@@ -272,11 +272,94 @@ class SyncEngineTest {
         assertTrue(r.deletedRemote.isEmpty())
         assertEquals(8, r.downloaded.size)
         assertEquals("1", File(root, "S1/DATA.BIN").readText())
-        // 同期するフォルダごとない（SD カードが外れている）→ 何も消さない
+        // 同期するフォルダごとない（SD カードが外れている）→ 何もしない（失敗にする）。フォルダを作り直して受信もしない
+        // （作り直したフォルダで同期の記録を作ると、元のフォルダが戻ったときに、古いセーブを送ったり、消していないファイルを
+        // サーバーから消したりする）
         root.deleteRecursively()
-        val r2 = sync(SyncMode.PUSH)
-        assertTrue(r2.deletedRemote.isEmpty() && r2.errors.isEmpty())
+        for (mode in SyncMode.entries) {
+            try {
+                sync(mode)
+                fail("フォルダがないのに同期した（$mode）")
+            } catch (e: java.io.IOException) {
+                assertTrue(e.message!!.contains("見つかりません"))
+            }
+        }
+        assertFalse(root.exists())
         assertEquals(9, runBlocking { server.client("x").manifest("psp/") }.size)
+        // 初めて同期する端末（記録がない）は、フォルダがなくても作って受信する（新しい端末にセーブを持ってくる）
+        baseStore.data.clear()
+        assertEquals(9, sync().downloaded.size)
+        assertEquals("1", File(root, "S1/DATA.BIN").readText())
+    }
+
+    /**
+     * 競合したセーブ（同じフォルダ）は、片方にしかないファイルも送受信しない（PSP のセーブは PARAM.SFO と DATA.BIN が組なので、
+     * 片方の端末のファイルだけ混ざると壊れる）。「手元を使う」「サーバーを使う」では、セーブ全体をそちらにそろえる
+     */
+    @Test
+    fun conflictedSave_filesOnOnlyOneSide_areHeld_andResolvingAlignsWholeSave() {
+        local("ULJM05800/DATA.BIN", "base")
+        sync()
+        // 両方で DATA.BIN を書き換えた。サーバーには ICON0.PNG が増え、手元には PARAM.SFO が増えた
+        local("ULJM05800/DATA.BIN", "mine")
+        local("ULJM05800/PARAM.SFO", "my-sfo")
+        remote("ULJM05800/DATA.BIN", "theirs", 2)
+        remote("ULJM05800/ICON0.PNG", "their-icon", 1)
+        val r = sync()
+        assertEquals(emptyList<String>(), r.uploaded + r.downloaded)
+        assertEquals(
+            mapOf(
+                "ULJM05800/DATA.BIN" to SyncConflict.Kind.BOTH_CHANGED,
+                "ULJM05800/ICON0.PNG" to SyncConflict.Kind.SAME_SAVE,
+                "ULJM05800/PARAM.SFO" to SyncConflict.Kind.SAME_SAVE,
+            ),
+            r.conflicts.associate { it.rel to it.kind },
+        )
+        assertFalse(File(root, "ULJM05800/ICON0.PNG").exists())
+        assertEquals(null, server.get("psp/ULJM05800/PARAM.SFO"))
+
+        // サーバーを使う：手元のセーブをサーバーのものにそろえる（手元にしかない PARAM.SFO は backups に退避して消す）
+        val remoteWins = sync(prefer = Prefer.REMOTE)
+        assertTrue(remoteWins.isClean)
+        assertEquals(setOf("ULJM05800/DATA.BIN", "ULJM05800/ICON0.PNG"), File(root, "ULJM05800").list()!!.map { "ULJM05800/$it" }.toSet())
+        assertEquals("theirs", File(root, "ULJM05800/DATA.BIN").readText())
+        assertTrue(File(appDir, "backups/psp").walkTopDown().any { it.name == "PARAM.SFO" && it.readText() == "my-sfo" })
+    }
+
+    @Test
+    fun conflictedSave_useLocal_makesServerSaveMatchLocal() {
+        local("ULJM05800/DATA.BIN", "base")
+        sync()
+        local("ULJM05800/DATA.BIN", "mine")
+        local("ULJM05800/PARAM.SFO", "my-sfo")
+        remote("ULJM05800/DATA.BIN", "theirs", 2)
+        remote("ULJM05800/ICON0.PNG", "their-icon", 1)
+        val r = sync(prefer = Prefer.LOCAL)
+        assertTrue(r.isClean)
+        assertEquals(listOf("ULJM05800/ICON0.PNG"), r.deletedRemote) // 手元にないファイルはサーバーから消す（履歴には残る）
+        assertEquals("mine", String(server.get("psp/ULJM05800/DATA.BIN")!!.data))
+        assertEquals("my-sfo", String(server.get("psp/ULJM05800/PARAM.SFO")!!.data))
+        assertEquals(null, server.get("psp/ULJM05800/ICON0.PNG"))
+    }
+
+    /** 同期の最中にエミュがセーブを書いた：その新しいセーブを、サーバーの版で上書きしない */
+    @Test
+    fun localFileWrittenDuringSync_isNotOverwritten() {
+        local("Mcd001.ps2", "old")
+        sync()
+        remote("Mcd001.ps2", "server-new", 2) // ほかの端末が更新した → 本来は受信する
+        server.afterManifest = {
+            server.afterManifest = null
+            local("Mcd001.ps2", "written-while-syncing") // 走査したあと、置き換える前に、エミュが書いた
+        }
+        val r = sync()
+        assertEquals("written-while-syncing", File(root, "Mcd001.ps2").readText())
+        assertTrue(r.downloaded.isEmpty())
+        assertEquals(listOf("Mcd001.ps2"), r.errors.map { it.rel })
+        // 次の同期では、両方変わっているので競合として扱う（どちらも消さない）
+        val next = sync()
+        assertEquals(listOf("Mcd001.ps2"), next.conflicts.map { it.rel })
+        assertEquals("written-while-syncing", File(root, "Mcd001.ps2").readText())
     }
 
     @Test

@@ -73,14 +73,19 @@ class PythonParityTest {
         val dryRun = input["dryRun"]!!.jsonPrimitive.boolean
         val race = input["race"]!!.jsonPrimitive.boolean
         val tomb = input["tomb"]?.strOrNull()?.toInt()
+        // 同じセーブのほかのファイル（SAVE/a.bin）が競合している（手元 X・サーバー Y v2・前回 Z v1）
+        val anchor = input["anchor"]?.jsonPrimitive?.boolean == true
+        val anchorRel = "SAVE/a.bin"
 
         val dir = tmp.newFolder("case$i")
         val root = File(dir, "root").apply { mkdirs() }
         val appDir = File(dir, "app")
         val path = "$target/$rel"
         if (local != null) File(root, rel).apply { parentFile!!.mkdirs() }.writeText(contents.getValue(local))
+        if (anchor) File(root, anchorRel).apply { parentFile!!.mkdirs() }.writeText(contents.getValue("X"))
 
         val server = FakeServer()
+        if (anchor) server.seed("$target/$anchorRel", contents.getValue("Y").toByteArray(), 2)
         if (remote != null) server.seed(path, contents.getValue(remote.first).toByteArray(), remote.second)
         if (race && remote != null) {
             server.afterManifest = {
@@ -89,7 +94,10 @@ class PythonParityTest {
         }
         if (tomb != null) server.deletions[path] = tomb
         val baseStore = InMemoryBaseStateStore()
-        if (base != null) baseStore.data[target] = mapOf(rel to BaseEntry(sha256(contents.getValue(base.first)), base.second))
+        baseStore.data[target] = buildMap {
+            if (base != null) put(rel, BaseEntry(sha256(contents.getValue(base.first)), base.second))
+            if (anchor) put(anchorRel, BaseEntry(sha256(contents.getValue("Z")), 1))
+        }
 
         val engine = SyncEngine(
             server.client("android"), JavaLocalFs(), baseStore, appDir.path,
@@ -107,7 +115,14 @@ class PythonParityTest {
         val backups = File(appDir, "backups").walkTopDown().filter { it.isFile }
             .map { letterOf.getValue(sha256(it.readBytes())) }.sorted().toList()
 
+        fun letter(sha: String) = JsonPrimitive(letterOf.getValue(sha))
         return buildJsonObject {
+            if (anchor) {
+                val af = File(root, anchorRel)
+                put("anchorLocal", if (af.isFile) letter(sha256(af.readBytes())) else JsonNull)
+                put("anchorServer", server.get("$target/$anchorRel")?.let { JsonArray(listOf(letter(it.sha256), JsonPrimitive(it.version))) } ?: JsonNull)
+                put("anchorBase", baseStore.data[target]?.get(anchorRel)?.let { JsonArray(listOf(letter(it.sha256), JsonPrimitive(it.version))) } ?: JsonNull)
+            }
             put("uploaded", JsonArray(res.uploaded.map(::JsonPrimitive)))
             put("downloaded", JsonArray(res.downloaded.map(::JsonPrimitive)))
             put("conflicts", buildJsonArray {

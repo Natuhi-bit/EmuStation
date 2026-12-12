@@ -41,6 +41,12 @@ interface LocalFs {
     /** 送信のために、今の内容のサイズと SHA-256 を計算する */
     fun prepareUpload(path: String): UploadContent
 
+    /**
+     * 今のファイルの SHA-256（キャッシュを使わずに計算する）。ファイルがなければ null。
+     * 上書き・削除の直前に、走査したあとで書き換えられていないかを確かめるのに使う
+     */
+    fun currentSha256(path: String): String?
+
     /** アトミックな書き込みを始める（設計書 §4.3） */
     fun beginAtomicWrite(path: String): AtomicWrite
 
