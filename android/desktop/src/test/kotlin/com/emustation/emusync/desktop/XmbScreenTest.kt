@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -95,6 +96,26 @@ class XmbScreenTest {
     private fun SemanticsNodeInteraction.save(name: String) {
         val dir = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
         ImageIO.write(captureToImage().toAwtImage(), "png", File(dir, "$name.png"))
+    }
+
+    /** フォルダからゲームを探す画面：見張る ROM のフォルダを足す・やめる */
+    @Test
+    fun scanPanel_watchFolder() {
+        val roms = tmp.newFolder("PS2-ROM")
+        File(tmp.root, "gone").mkdirs()
+        app.addRomFolder("ps2", File(tmp.root, "gone").path)
+        File(tmp.root, "gone").delete() // 外したドライブ
+        compose.setContent {
+            EmusyncTheme { Box(Modifier.size(1280.dp, 720.dp)) { com.emustation.emusync.desktop.ui.ScanPanel(app, "ps2") {} } }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("今は見つかりません", substring = true).assertExists()
+        compose.onNodeWithTag("watch-folder").assertIsNotEnabled() // フォルダを入れるまで押せない
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextInput(roms.path)
+        compose.onNodeWithTag("watch-folder").performClick()
+        compose.waitForIdle()
+        assertEquals(2, app.config.value.romFolders.count { it.target == "ps2" })
+        compose.onRoot().save("desktop-scan-watch")
     }
 
     @Test

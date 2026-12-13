@@ -7,6 +7,7 @@ import com.emustation.emusync.data.api.EmusyncApi
 import com.emustation.emusync.desktop.data.AppConfig
 import com.emustation.emusync.desktop.data.ConfigStore
 import com.emustation.emusync.desktop.data.Game
+import com.emustation.emusync.desktop.data.RomFolder
 import com.emustation.emusync.desktop.data.RecordStore
 import com.emustation.emusync.desktop.data.SystemConfig
 import com.emustation.emusync.desktop.meta.GameMetadata
@@ -105,9 +106,50 @@ class AppController(
     /** ゲームをライブラリに加えて、情報とカバーを調べる */
     fun addGames(games: List<Game>) {
         if (games.isEmpty()) return
-        update { c -> games.fold(c) { acc, g -> acc.withGame(g.copy(rom = expandHome(g.rom))) } }
+        update { c ->
+            val added = games.map { it.copy(rom = expandHome(it.rom)) }
+            // 外したゲームを自分で追加し直したら、自動で追加しない印も消す
+            val again = added.map { RomWatcher.key(it.rom) }.toSet()
+            added.fold(c) { acc, g -> acc.withGame(g) }.copy(ignoredRoms = c.ignoredRoms.filter { RomWatcher.key(it) !in again })
+        }
         fetchInfo(games.map { it.id })
     }
+
+    // ---------------------------------------------------------------- 見張る ROM のフォルダ
+    private val romWatcher = RomWatcher()
+    private val romMutex = Mutex()
+
+    /** ROM のフォルダを見張る（増えたゲームを自動でライブラリに追加する）。[intervalMs] ごとに調べる */
+    fun startRomWatch(intervalMs: Long = 30_000L) {
+        scope.launch {
+            while (true) {
+                runCatching { scanRomFolders() }
+                delay(intervalMs)
+            }
+        }
+    }
+
+    /** 見張っているフォルダを今すぐ調べて、増えたゲームを追加する。追加した本数 */
+    suspend fun scanRomFolders(): Int = romMutex.withLock {
+        val found = withContext(Dispatchers.IO) { romWatcher.scan(_config.value) }
+        if (found.isEmpty()) return@withLock 0
+        addGames(found.map { (folder, f) -> Game(title = f.title, target = folder.target, rom = f.rom) })
+        val names = found.take(3).joinToString("、") { it.second.title } + if (found.size > 3) " ほか" else ""
+        notify(Notice("ゲームを追加しました", "ROM のフォルダに増えた ${found.size} 本：$names"))
+        found.size
+    }
+
+    fun addRomFolder(target: String, path: String) {
+        val p = expandHome(path.trim())
+        if (p.isBlank()) return
+        update { c ->
+            if (c.romFolders.any { it.target == target && RomWatcher.key(it.path) == RomWatcher.key(p) }) c
+            else c.copy(romFolders = c.romFolders + RomFolder(target, p))
+        }
+        scope.launch { runCatching { scanRomFolders() } }
+    }
+
+    fun removeRomFolder(folder: RomFolder) = update { c -> c.copy(romFolders = c.romFolders - folder) }
 
     // ---------------------------------------------------------------- ゲームの情報とカバー
     private val _infoBusy = MutableStateFlow<Set<String>>(emptySet())
@@ -177,7 +219,12 @@ class AppController(
         return f
     }
 
-    fun removeGame(id: String) = update { c -> c.copy(games = c.games.filter { it.id != id }) }
+    fun removeGame(id: String) = update { c ->
+        val g = c.games.firstOrNull { it.id == id }
+        // 見張っているフォルダのゲームを外したら、自動で追加し直さないように覚えておく
+        val ignore = g?.takeIf { RomWatcher.inWatched(c, it.target, it.rom) }?.rom
+        c.copy(games = c.games.filter { it.id != id }, ignoredRoms = c.ignoredRoms + listOfNotNull(ignore))
+    }
 
     fun saveSystem(s: SystemConfig) = update { it.withSystem(s.copy(emulatorExe = expandHome(s.emulatorExe), savePath = expandHome(s.savePath))) }
 

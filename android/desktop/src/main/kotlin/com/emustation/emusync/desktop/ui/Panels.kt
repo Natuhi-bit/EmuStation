@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emustation.emusync.data.api.HistoryApi
@@ -673,6 +674,27 @@ fun ScanPanel(app: AppController, presetTarget: String?, onClose: () -> Unit) {
         } else if (!scanning && folder.isNotBlank()) {
             Note("「探す」を押すと、フォルダの中のゲームを一覧にします")
         }
+
+        // 見張るフォルダ：増えたゲームを自動でライブラリに追加する
+        Spacer(Modifier.size(8.dp))
+        Label("見張る ROM のフォルダ（${Presets.machineOf(target)}）")
+        Note("ここに入れたフォルダは、30 秒ごとに調べて、増えたゲームを自動でライブラリに追加します（コピーの途中のファイルは、終わってから）。" +
+            "ライブラリから外したゲームは、自動では追加し直しません")
+        val watched = c.romFolders.filter { it.target == target }
+        watched.forEach { w ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(w.path, color = XmbText.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!File(w.path).isDirectory) Note("今は見つかりません（外付けのドライブを外しているなど。戻ったら、また調べます）", XmbText.warn)
+                }
+                TextButton(onClick = { app.removeRomFolder(w) }, modifier = Modifier.focusRing()) { Text("見張るのをやめる") }
+            }
+        }
+        OutlinedButton(
+            enabled = folder.isNotBlank() && watched.none { it.path == folder.trim() },
+            onClick = { app.addRomFolder(target, folder) },
+            modifier = Modifier.focusRing().testTag("watch-folder"),
+        ) { Text("このフォルダを見張る") }
     }
 }
 

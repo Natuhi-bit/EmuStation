@@ -21,6 +21,10 @@ data class SystemConfig(
     val enabled: Boolean = true,
 )
 
+/** 見張る ROM のフォルダ。増えたゲームを自動でライブラリに追加する */
+@Serializable
+data class RomFolder(val target: String, val path: String)
+
 /** ライブラリのゲーム */
 @Serializable
 data class Game(
@@ -67,6 +71,10 @@ data class AppConfig(
     val soundVolume: Int = 70,
     val systems: List<SystemConfig> = emptyList(),
     val games: List<Game> = emptyList(),
+    /** 見張る ROM のフォルダ */
+    val romFolders: List<RomFolder> = emptyList(),
+    /** 見張っているフォルダにあるが、ライブラリから外したゲームの ROM（自動では追加し直さない） */
+    val ignoredRoms: List<String> = emptyList(),
 ) {
     val token: String get() = tokenProtected?.let { SecretBox.unprotect(it) }.orEmpty()
 

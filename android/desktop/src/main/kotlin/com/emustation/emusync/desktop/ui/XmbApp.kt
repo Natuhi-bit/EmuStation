@@ -239,7 +239,7 @@ private fun addItems(target: String?, open: (Panel) -> Unit): List<XmbItem> {
         ),
         XmbItem(
             "scan${target?.let { "-$it" }.orEmpty()}", "フォルダからゲームを探す",
-            "${machine?.let { "$it の " }.orEmpty()}ROM のフォルダを選ぶと、まとめて追加できます", Icons.Filled.FolderOpen,
+            "${machine?.let { "$it の " }.orEmpty()}ROM のフォルダを選ぶと、まとめて追加できます。見張ると、増えたゲームも自動で追加します", Icons.Filled.FolderOpen,
             onActivate = { open(Panel.Scan(target)) },
         ),
     )
