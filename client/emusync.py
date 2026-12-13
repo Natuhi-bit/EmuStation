@@ -104,9 +104,26 @@ class Api:
         return r.json()
 
     def manifest(self, prefix: str) -> dict[str, dict]:
+        return self.manifest_full(prefix)[0]
+
+    def manifest_full(self, prefix: str) -> tuple[dict[str, dict], dict[str, int]]:
+        """一覧と、消したファイルの印（相対パス → 消したときの版。古いサーバーは空）"""
         r = self.s.get(self._url("manifest"), params={"prefix": prefix}, timeout=self.timeout)
         r.raise_for_status()
-        return {f["path"][len(prefix):]: f for f in r.json()["files"]}
+        j = r.json()
+        files = {f["path"][len(prefix):]: f for f in j["files"]}
+        deleted = {d["path"][len(prefix):]: d["version"] for d in j.get("deleted", [])}
+        return files, deleted
+
+    def delete(self, path: str, base_version: int) -> tuple[str, int | None]:
+        """手元で消したファイルを、サーバーからも消す。("ok"|"rejected"|"unsupported", サーバーの版)"""
+        r = self.s.delete(self._url("files", path), headers={"If-Match": str(base_version)}, timeout=self.timeout)
+        if r.status_code == 409:
+            return "rejected", r.json()["detail"]["server_version"]
+        if r.status_code in (404, 405):  # まだ削除に対応していないサーバー
+            return "unsupported", None
+        r.raise_for_status()
+        return "ok", None
 
     def download(self, path: str, version: int | None = None) -> tuple[bytes, int, str]:
         params = {"version": version} if version else None
@@ -183,14 +200,21 @@ def local_path(t: Target, rel: str) -> Path:
     return t.root.joinpath(*rel.split("/"))
 
 
-def atomic_write(p: Path, data: bytes) -> None:
+def atomic_write(p: Path, data: bytes, before_replace=None) -> None:
+    """一時ファイルに書いて置き換える。before_replace は置き換える直前に呼ぶ（例外を投げたら置き換えない）"""
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + TMP_SUFFIX)
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, p)
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if before_replace:
+            before_replace()
+        os.replace(tmp, p)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 class State:
@@ -216,6 +240,25 @@ class Result:
     downloaded: list[str] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    deleted_local: list[str] = field(default_factory=list)   # ほかの端末で消されたので、手元からも消した（backups に退避）
+    deleted_remote: list[str] = field(default_factory=list)  # 手元で消したので、サーバーからも消した（履歴は残る）
+
+
+MASS_DELETE_MIN = 5  # これより多く（かつ前回の同期の半分以上）手元から消えていたら、サーバーからは消さない
+
+
+def unit_of(rel: str) -> str:
+    """
+    セーブ 1 本（中身が混ざってはいけないファイルのまとまり）。Android・Windows 版の SyncEngine.unitOf と同じ。
+    フォルダの中のファイルはいちばん上のフォルダ、3DS の title/…/… と extdata/…/… は 3 段目まで、
+    いちばん上のファイル（PS2 のメモリーカードなど）はそのファイルだけ
+    """
+    parts = rel.split("/")
+    if len(parts) >= 4 and parts[0] in ("title", "extdata"):
+        return "/".join(parts[:3])
+    if len(parts) >= 2:
+        return parts[0]
+    return rel
 
 
 def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
@@ -223,11 +266,29 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
     res = Result()
     prefix = t.name + "/"
     local = scan(t)
-    remote = api.manifest(prefix)
+    if hasattr(api, "manifest_full"):
+        remote, tombstones = api.manifest_full(prefix)
+    else:
+        remote, tombstones = api.manifest(prefix), {}
     if t.single_file:  # 単一ファイル指定のときは、その名前以外は扱わない
         remote = {k: v for k, v in remote.items() if k == t.remote_name}
+        tombstones = {k: v for k, v in tombstones.items() if k == t.remote_name}
     state = State(cfg.state_dir, t.name)
     stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    # 前に同期したフォルダがない（SD カードが外れている・フォルダの場所が変わったなど）ときは、何もしない。
+    # 作り直して受信すると、あとで元のフォルダが戻ったときに、記録と中身が合わなくなる
+    # （古いセーブを新しい版として送ったり、利用者が消していないファイルをサーバーから消したりする）
+    if not t.single_file and not t.root.is_dir() and state.data:
+        res.errors.append(f"同期するフォルダが見つかりません: {t.root}（SD カードが外れている・フォルダの場所が変わったなど）")
+        return res
+
+    def check_unchanged(rel: str) -> None:
+        """手元のファイルを上書き・削除する直前に、走査したあとで書き換えられていないか確かめる
+        （同期の最中にエミュがセーブを書いたら、その新しいセーブを消してしまわないように）"""
+        p = local_path(t, rel)
+        now = sha256_file(p) if p.is_file() else None
+        if now != local.get(rel):
+            raise RuntimeError(f"同期の途中で手元のファイルが書き換えられました。もう一度同期してください: {rel}")
 
     def backup_local(rel: str) -> None:
         src = local_path(t, rel)
@@ -240,7 +301,7 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
             res.downloaded.append(rel)
             return
         data, ver, sha = api.download(prefix + rel)
-        atomic_write(local_path(t, rel), data)
+        atomic_write(local_path(t, rel), data, before_replace=lambda: check_unchanged(rel))
         state.data[rel] = {"sha256": sha, "version": ver}
         res.downloaded.append(rel)
 
@@ -258,11 +319,12 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
         state.data[rel] = {"sha256": j["sha256"], "version": j["version"]}
         res.uploaded.append(rel)
 
-    def conflict(rel: str, r: dict) -> None:
+    def conflict(rel: str, r: dict, same_save: bool = False) -> None:
         if prefer == "local" and do_push:
             do_upload(rel, r["version"])          # サーバーには履歴が残るので失われない
         elif prefer == "remote" and do_pull:
             if not dry_run:
+                check_unchanged(rel)
                 backup_local(rel)                 # 手元の版は backups/ に退避
             do_download(rel, r)
         else:
@@ -271,33 +333,135 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
                 dst = cfg.state_dir / "conflicts" / t.name / f"{rel}.server-v{ver}"
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(data)
-            res.conflicts.append(rel)
+            res.conflicts.append(f"{rel}（同じセーブのほかのファイルが競合）" if same_save else rel)
 
-    for rel in sorted(set(local) | set(remote)):
+    def classify(rel: str) -> str:
+        l_sha = local.get(rel)
+        r = remote.get(rel)
+        b = state.data.get(rel)
+        b_sha = b["sha256"] if b else None
+        if l_sha and r and l_sha == r["sha256"]:
+            return "same"
+        if l_sha is None and r is None:                     # 両方で消えている（前回の同期の記録だけある）
+            return "forget"
+        if r is None:
+            # サーバーに無い：初めて送る。ほかの端末で消された（消した印があり、手元が変わっていなければ消す）。
+            # 印がなければ（サーバーを戻した・別のサーバーにした）手元のものを送り直す
+            gone = tombstones.get(rel)
+            if b and l_sha == b_sha and gone is not None and gone >= b["version"]:
+                return "delete_local"
+            return "push_new"
+        if l_sha is None:
+            # 手元に無い：初めて取る。手元で消した（サーバーが変わっていなければ、サーバーからも消す）
+            if b and r["sha256"] == b_sha:
+                return "delete_remote"
+            return "pull_new"
+        local_changed = l_sha != b_sha
+        remote_changed = b is None or r["sha256"] != b_sha
+        if local_changed and not remote_changed:
+            return "up"
+        if remote_changed and not local_changed:
+            return "down"
+        return "conflict"                                   # 両方変化、または初回で内容が違う
+
+    def delete_local(rel: str) -> None:
+        if dry_run:
+            res.deleted_local.append(rel)
+            return
+        check_unchanged(rel)
+        backup_local(rel)
+        local_path(t, rel).unlink()
+        state.data.pop(rel, None)
+        res.deleted_local.append(rel)
+
+    def delete_remote(rel: str, r: dict) -> None:
+        if dry_run:
+            res.deleted_remote.append(rel)
+            return
+        status, _ = api.delete(prefix + rel, r["version"])
+        if status == "ok":
+            state.data.pop(rel, None)
+            res.deleted_remote.append(rel)
+        elif status == "rejected":
+            res.conflicts.append(f"{rel}（送信中に他の端末が更新。もう一度 sync してください）")
+
+    rels = sorted(set(local) | set(remote) | set(state.data))
+    actions = {rel: classify(rel) for rel in rels}
+    # 競合のあるセーブ（unit_of）の、片方だけ変わったファイルも競合にする（送受信すると、セーブの中身が混ざる）。削除もしない
+    conflicted = {unit_of(rel) for rel, a in actions.items() if a == "conflict"}
+    # サーバーからの削除の安全策：同期するフォルダがない・手元にファイルが 1 つもない・一度にたくさん（6 件以上で前回の半分以上）
+    # 消えているときは消さない
+    deletions = [rel for rel, a in actions.items() if a == "delete_remote"]
+    # 消したとは扱わず、手元にないファイルとして扱う（取得もする同期なら、サーバーから取り戻す）
+    block_deletes = (not t.root.is_dir()) or not local or (
+        len(deletions) > MASS_DELETE_MIN and len(deletions) * 2 >= len(state.data))
+    use_local = prefer == "local" and do_push
+    use_remote = prefer == "remote" and do_pull
+
+    def in_conflicted_save(a: str) -> str | None:
+        """競合しているセーブ（unit_of）のファイルの扱い。None なら何もしない。
+        - 解決しないとき：何も送受信・削除しない（片方だけで変わった・増えた・消えたファイルも。セーブの中身が混ざらないように）
+        - --prefer local：サーバーのセーブを手元のセーブにそろえる（手元にないファイルはサーバーから消す。履歴には残る）
+        - --prefer remote：手元のセーブをサーバーのセーブにそろえる（サーバーにないファイルは backups に退避して消す）"""
+        if a in ("same", "forget", "conflict"):
+            return a
+        if a in ("up", "down"):
+            return "same_save"
+        if a == "pull_new":
+            if use_remote:
+                return "pull_new"
+            if use_local:
+                return None if block_deletes else "delete_remote"
+            return "same_save"
+        if a == "push_new":
+            return "push_new" if use_local else "remove_local" if use_remote else "hold"
+        if a == "delete_local":
+            return "delete_local" if use_remote else "push_new" if use_local else None
+        if a == "delete_remote":
+            if use_local:
+                return None if block_deletes else "delete_remote"
+            return "pull_new" if use_remote else None
+        return a
+
+    for rel in rels:
         try:
-            l_sha = local.get(rel)
+            a = actions[rel]
             r = remote.get(rel)
-            b = state.data.get(rel)
-            b_sha = b["sha256"] if b else None
-
-            if l_sha and r and l_sha == r["sha256"]:
+            if unit_of(rel) in conflicted:
+                a = in_conflicted_save(a)
+                if a is None:
+                    continue
+            elif a == "delete_remote" and block_deletes:
+                a = "pull_new"
+            if a == "same_save":
+                conflict(rel, r, same_save=True)
+            elif a == "hold":
+                # 手元にしかないファイル。送らずに止めておく（送ると、サーバーのセーブの中身が混ざる）
+                res.conflicts.append(f"{rel}（同じセーブのほかのファイルが競合）")
+            elif a == "remove_local":
+                if do_pull:
+                    delete_local(rel)
+            elif a == "forget":
+                if not dry_run:
+                    state.data.pop(rel, None)
+            elif a == "delete_local":
+                if do_pull:
+                    delete_local(rel)
+            elif a == "delete_remote":
+                if do_push:
+                    delete_remote(rel, r)
+            elif a == "same":
                 state.data[rel] = {"sha256": r["sha256"], "version": r["version"]}
-                continue
-            if r is None:                                   # サーバーに無い
+            elif a == "push_new":
                 if do_push:
                     do_upload(rel, 0)
-                continue
-            if l_sha is None:                               # 手元に無い
+            elif a == "pull_new":
                 if do_pull:
                     do_download(rel, r)
-                continue
-
-            local_changed = l_sha != b_sha
-            remote_changed = b is None or r["sha256"] != b_sha
-            if local_changed and not remote_changed:
+            elif a == "up":
                 if do_push:
                     do_upload(rel, r["version"])
-            elif remote_changed and not local_changed:
+            elif a == "down":
                 if do_pull:
                     do_download(rel, r)
             else:
@@ -312,7 +476,7 @@ def sync_target(cfg: Config, api: Api, t: Target, *, do_pull=True, do_push=True,
 
 def print_result(name: str, res: Result, dry_run: bool) -> None:
     tag = "[dry-run] " if dry_run else ""
-    if not (res.uploaded or res.downloaded or res.conflicts or res.errors):
+    if not (res.uploaded or res.downloaded or res.conflicts or res.errors or res.deleted_local or res.deleted_remote):
         print(f"{tag}{name}: 変更なし")
         return
     print(f"{tag}{name}:")
@@ -320,6 +484,10 @@ def print_result(name: str, res: Result, dry_run: bool) -> None:
         print(f"  ↑ 送信  {x}")
     for x in res.downloaded:
         print(f"  ↓ 取得  {x}")
+    for x in res.deleted_remote:
+        print(f"  ↑ 削除  {x}（手元で消したので、サーバーからも消しました。履歴から戻せます）")
+    for x in res.deleted_local:
+        print(f"  ↓ 削除  {x}（ほかの端末で消されたので、手元からも消しました。backups に退避しています）")
     for x in res.conflicts:
         print(f"  ! 競合  {x}")
     for x in res.errors:
