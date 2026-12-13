@@ -85,6 +85,33 @@ class RomWatchTest {
         assertEquals(2, com.emustation.emusync.desktop.domain.LibraryScanner.scan(com.emustation.emusync.desktop.domain.Presets.byTarget("psp")!!, psp).size)
     }
 
+    /** 3DS：インストールしたゲーム（title/00040000/タイトル ID/content の .app）は 1 本につき 1 つ。更新データ・追加コンテンツは数えない */
+    @Test
+    fun scanner_3ds_installedTitlesAndLooseApps() {
+        val azahar = tmp.newFolder("Azahar")
+        val base = "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title"
+        rom(azahar, "$base/00040000/00055D00/content/00000000.app", size = 5000) // 本体
+        rom(azahar, "$base/00040000/00055D00/content/00000001.app", size = 100) // 説明書
+        rom(azahar, "$base/00040000/00055D00/content/00000000.tmd", size = 10)
+        rom(azahar, "$base/00040000/00030700/content/00000000.app", size = 4000) // 別のゲーム（同じ 00000000.app でも別）
+        rom(azahar, "$base/0004000e/00055D00/content/00000000.app", size = 3000) // 更新データ
+        rom(azahar, "$base/0004008c/00055D00/content/00000000.app", size = 3000) // 追加コンテンツ
+        rom(azahar, "roms/Pokemon Y (Japan).3ds")
+        rom(azahar, "roms/Zelda (Japan).app") // ばらの .app
+        val found = com.emustation.emusync.desktop.domain.LibraryScanner.scan(com.emustation.emusync.desktop.domain.Presets.byTarget("3ds")!!, azahar)
+        val rels = found.map { File(it.rom).relativeTo(azahar).invariantSeparatorsPath }.toSet()
+        assertEquals(
+            setOf(
+                "$base/00040000/00055D00/content/00000000.app",
+                "$base/00040000/00030700/content/00000000.app",
+                "roms/Pokemon Y (Japan).3ds",
+                "roms/Zelda (Japan).app",
+            ),
+            rels,
+        )
+        assertTrue(found.any { it.title == "3DS 00055D00" })
+    }
+
     @Test
     fun watcher_andLibrary_skipAndMergeDuplicates() {
         val a = tmp.newFolder("A"); val b = tmp.newFolder("B")

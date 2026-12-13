@@ -217,6 +217,9 @@ sudo -u emusync EMUSYNC_DATA=/var/lib/emusync /opt/emusync/venv/bin/python app.p
 - **重複は 1 つにする**：.cue と組の .bin・音楽のトラック（"(Track 2).bin"）はゲームとして数えない。同じ名前で形式だけ違うもの
   （"X.iso" と "X.chd"、別のフォルダの同じゲーム）は 1 つだけ追加する（.cue → .chd → .iso の順で選ぶ）。型番が分かって同じゲームが
   重なっていたら、遊んだもの・自分で追加したもの・直したものを残して、ほかを外す（ディスク 1・2 や地域の違う版は別のゲーム）
+- **3DS の .app**：Azahar にインストールしたゲーム（`sdmc/Nintendo 3DS/…/title/00040000/<タイトル ID>/content/*.app`）も見つける。
+  Azahar のフォルダ（sdmc がある場所）を選ぶか見張ると、1 本につき 1 つ（いちばん大きい .app が本体）追加する。
+  更新データ・追加コンテンツは数えない。ばらの .app ファイルも対象
 - データは `%APPDATA%\emusync`。トークンは Windows の DPAPI で守る。前回同期の記録は Python 版と同じ形（`state\<ターゲット>.json`）
 
 ### インストール

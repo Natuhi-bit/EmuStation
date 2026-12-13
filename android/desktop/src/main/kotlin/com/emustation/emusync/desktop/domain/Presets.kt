@@ -99,7 +99,7 @@ object Presets {
         SystemPreset(
             "3ds", "3DS", "Azahar", listOf("azahar.exe", "azahar-qt.exe", "lime3ds.exe", "lime3ds-gui.exe", "citra-qt.exe"),
             "\"{rom}\"", setOf("3ds", "cci", "cxi", "3dsx", "app"), listOf("*/content/*"),
-            "3DS / CCI / CXI のファイル（復号済みのもの）",
+            "3DS / CCI / CXI / APP のファイル（復号済みのもの）。インストールしたゲームは、Azahar のフォルダ（sdmc がある場所）を選ぶと見つかります",
             note = "インストールしたゲーム（CIA）も、セーブはこのフォルダに入ります（ゲーム本体は送りません）",
             linuxExeNames = listOf("azahar", "azahar.AppImage"),
             saveCandidates = { dir ->
@@ -160,6 +160,22 @@ object LibraryScanner {
                     val gameDir = if (f.extension.equals("iso", true)) f else f.parentFile.parentFile.parentFile
                     Found(cleanTitle(gameDir.nameWithoutExtension), f.path)
                 }.toList()
+            "3ds" -> {
+                // インストールしたゲーム（title/00040000/<タイトル ID>/content/*.app）は、1 本につき 1 つ（いちばん大きい .app が本体。
+                // ほかは説明書など）。深い場所にあるので、深くまで探す。更新データ・追加コンテンツ（0004000e・0004008c）は数えない
+                val installed = folder.walkTopDown().maxDepth(maxDepth + 6)
+                    .filter { it.isDirectory && it.name.equals("content", true) && installedHigh(it) != null }
+                    .mapNotNull { content ->
+                        content.listFiles()?.filter { it.isFile && it.extension.equals("app", true) }?.maxByOrNull { it.length() }
+                            ?.takeIf { installedHigh(content) in GAME_HIGH_IDS }
+                            ?.let { Found("3DS ${content.parentFile.name.uppercase()}", it.path) }
+                    }.toList()
+                // ダンプしたファイル（.3ds・.cci・.cxi・.3dsx と、ばらの .app）。インストールしたゲームのフォルダの中は上で数えた
+                val dumped = folder.walkTopDown().maxDepth(maxDepth)
+                    .filter { it.isFile && it.extension.lowercase() in preset.romExtensions && installedHigh(it.parentFile) == null }
+                    .map { Found(cleanTitle(it.nameWithoutExtension), it.path) }.toList()
+                installed + dumped
+            }
             else -> {
                 val files = folder.walkTopDown().maxDepth(maxDepth)
                     .filter { it.isFile && it.extension.lowercase() in preset.romExtensions }.toList()
@@ -186,6 +202,8 @@ object LibraryScanner {
     fun identity(rom: String): String {
         val f = File(rom)
         if (!f.isAbsolute && TITLE_ID.matches(rom)) return rom
+        // 3DS のインストールしたゲームの .app（名前は 00000000.app など）：タイトル ID
+        if (f.extension.equals("app", true) && f.parentFile?.let(::installedHigh) != null) return "3ds:" + f.parentFile.parentFile.name.lowercase()
         val name = f.nameWithoutExtension
         val dir = when {
             name.equals("EBOOT", true) && f.parentFile?.name.equals("USRDIR", true) -> f.parentFile?.parentFile?.parentFile // PS3：ゲーム/PS3_GAME/USRDIR
@@ -194,6 +212,21 @@ object LibraryScanner {
         }
         return (dir?.name ?: name).lowercase().trim()
     }
+
+    /** 3DS のインストールしたゲームの content フォルダ（title/<上位>/<タイトル ID>/content）なら、上位の ID（00040000 など） */
+    private fun installedHigh(content: File?): String? {
+        if (content == null || !content.name.equals("content", true)) return null
+        val low = content.parentFile ?: return null
+        val high = low.parentFile ?: return null
+        val title = high.parentFile ?: return null
+        if (!title.name.equals("title", true) || !HEX8.matches(low.name) || !HEX8.matches(high.name)) return null
+        return high.name.lowercase()
+    }
+
+    private val HEX8 = Regex("[0-9a-fA-F]{8}")
+
+    /** ゲーム（00040000）と体験版（00040002）。更新データ（0004000e）・追加コンテンツ（0004008c）・本体のアプリは数えない */
+    private val GAME_HIGH_IDS = setOf("00040000", "00040002")
 
     /** .cue が使うファイル（FILE "x.bin" BINARY） */
     private fun cueFiles(cue: File): List<File> = runCatching {
