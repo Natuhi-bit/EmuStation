@@ -66,7 +66,7 @@ object Presets {
         SystemPreset(
             "ps2", "PS2", "PCSX2", listOf("pcsx2-qt.exe", "pcsx2.exe"),
             // -batch：ゲームを閉じたら PCSX2 も終わる（終わったら送信するため）
-            "-batch -- \"{rom}\"", setOf("iso", "chd", "cso", "bin", "gz", "zso", "mdf", "nrg"), listOf("*.bak"),
+            "-batch -- \"{rom}\"", setOf("iso", "chd", "cso", "bin", "cue", "gz", "zso", "mdf", "nrg"), listOf("*.bak"),
             "ISO / CHD などのファイル",
             linuxExeNames = listOf("pcsx2-qt", "pcsx2-Qt.AppImage"),
         ) { dir ->
@@ -160,12 +160,51 @@ object LibraryScanner {
                     val gameDir = if (f.extension.equals("iso", true)) f else f.parentFile.parentFile.parentFile
                     Found(cleanTitle(gameDir.nameWithoutExtension), f.path)
                 }.toList()
-            else -> folder.walkTopDown().maxDepth(maxDepth)
-                .filter { it.isFile && it.extension.lowercase() in preset.romExtensions }
-                // .bin は .cue と組のときは .cue だけにしたいが、PS2 は .bin 単体もあるので両方出す
-                .map { Found(cleanTitle(it.nameWithoutExtension), it.path) }.toList()
-        }.sortedBy { it.title.lowercase() }
+            else -> {
+                val files = folder.walkTopDown().maxDepth(maxDepth)
+                    .filter { it.isFile && it.extension.lowercase() in preset.romExtensions }.toList()
+                // .cue と組の .bin（.cue が使う中身）と、音楽のトラック（"(Track 2).bin" など）は、ゲームとして数えない
+                val usedByCue = files.filter { it.extension.equals("cue", true) }.flatMap(::cueFiles).map { it.absoluteFile.normalize() }.toSet()
+                files.filter { f ->
+                    !(f.extension.equals("bin", true) && (f.absoluteFile.normalize() in usedByCue || TRACK_N.containsMatchIn(f.nameWithoutExtension)))
+                }.map { Found(cleanTitle(it.nameWithoutExtension), it.path) }
+            }
+        }.let(::dedupe).sortedBy { it.title.lowercase() }
     }
+
+    /**
+     * 同じゲームの重複を 1 つにする（同じ名前で形式だけ違う "X.iso" と "X.chd" など）。
+     * 残すのは、使いやすい形式（.cue → .chd → .iso → …）
+     */
+    fun dedupe(found: List<Found>): List<Found> =
+        found.groupBy { identity(it.rom) }.values.map { same -> same.minBy { FORMAT_ORDER.indexOf(File(it.rom).extension.lowercase()).let { i -> if (i < 0) 99 else i } } }
+
+    /**
+     * 重複を見分けるための、ゲームの名前。ファイル名（拡張子を除く。地域・ディスク番号の括弧は残す）。
+     * EBOOT.PBP・EBOOT.BIN のような決まった名前は、ゲームのフォルダの名前を使う。Vita はタイトル ID
+     */
+    fun identity(rom: String): String {
+        val f = File(rom)
+        if (!f.isAbsolute && TITLE_ID.matches(rom)) return rom
+        val name = f.nameWithoutExtension
+        val dir = when {
+            name.equals("EBOOT", true) && f.parentFile?.name.equals("USRDIR", true) -> f.parentFile?.parentFile?.parentFile // PS3：ゲーム/PS3_GAME/USRDIR
+            name.lowercase() in GENERIC_NAMES -> f.parentFile
+            else -> null
+        }
+        return (dir?.name ?: name).lowercase().trim()
+    }
+
+    /** .cue が使うファイル（FILE "x.bin" BINARY） */
+    private fun cueFiles(cue: File): List<File> = runCatching {
+        cue.readLines().mapNotNull { line -> CUE_FILE.find(line)?.groupValues?.let { g -> g[1].ifEmpty { g[2] } } }
+            .map { File(cue.parentFile, it) }
+    }.getOrDefault(emptyList())
+
+    private val CUE_FILE = Regex("^\\s*FILE\\s+(?:\"([^\"]+)\"|(\\S+))", RegexOption.IGNORE_CASE)
+    private val TRACK_N = Regex("\\(Track 0*([2-9]|\\d{2,})\\)", RegexOption.IGNORE_CASE)
+    private val GENERIC_NAMES = setOf("eboot", "main", "boot", "default", "game")
+    private val FORMAT_ORDER = listOf("cue", "chd", "iso", "rvz", "wbfs", "cso", "zso", "pbp", "cci", "3ds", "nds", "bin")
 
     /** "Persona 3 FES (Japan) [SLPM-66445]" → "Persona 3 FES" */
     fun cleanTitle(name: String): String =

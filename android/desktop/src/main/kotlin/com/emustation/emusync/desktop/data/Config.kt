@@ -47,6 +47,8 @@ data class Game(
     val coverEdited: Boolean = false,
     /** 情報とカバーを最後に調べた日時。null ならまだ */
     val infoCheckedAt: Long? = null,
+    /** 見張っている ROM のフォルダから自動で追加した（重複を 1 つにするとき、自分で追加したものを残す） */
+    val autoAdded: Boolean = false,
 )
 
 @Serializable

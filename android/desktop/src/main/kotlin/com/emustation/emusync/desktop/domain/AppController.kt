@@ -133,10 +133,43 @@ class AppController(
     suspend fun scanRomFolders(): Int = romMutex.withLock {
         val found = withContext(Dispatchers.IO) { romWatcher.scan(_config.value) }
         if (found.isEmpty()) return@withLock 0
-        addGames(found.map { (folder, f) -> Game(title = f.title, target = folder.target, rom = f.rom) })
+        addGames(found.map { (folder, f) -> Game(title = f.title, target = folder.target, rom = f.rom, autoAdded = true) })
         val names = found.take(3).joinToString("、") { it.second.title } + if (found.size > 3) " ほか" else ""
         notify(Notice("ゲームを追加しました", "ROM のフォルダに増えた ${found.size} 本：$names"))
         found.size
+    }
+
+    /**
+     * ライブラリの重複を 1 つにする（同じ機種で、型番が同じ、または同じゲームのファイル（[LibraryScanner.identity]）が同じもの）。
+     * 遊んだもの・自分で追加したもの・タイトルやカバーを直したものを残す。消すのは、遊んだことがなく、何も直していないものだけ。
+     * 見張っているフォルダのものは、自動で追加し直さないように覚えておく。消した本数
+     */
+    fun dedupeLibrary(): Int {
+        var removed = emptyList<Game>()
+        update { c ->
+            fun played(g: Game) = g.playSeconds > 0 || g.lastPlayedAt != null
+            fun edited(g: Game) = g.titleEdited || g.coverEdited
+            val gone = mutableSetOf<String>()
+            val groups = c.games.groupBy { it.target to LibraryScanner.identity(it.rom) }.values +
+                c.games.filter { it.serial != null }.groupBy { it.target to it.serial }.values
+            for (group in groups) {
+                val alive = group.filter { it.id !in gone }
+                if (alive.size < 2) continue
+                val keep = alive.sortedWith(
+                    compareByDescending<Game> { played(it) }.thenByDescending { !it.autoAdded }.thenByDescending { edited(it) }
+                        .thenBy { it.addedAt },
+                ).first()
+                alive.filter { it !== keep && !played(it) && !edited(it) }.forEach { gone += it.id }
+            }
+            if (gone.isEmpty()) return@update c
+            removed = c.games.filter { it.id in gone }
+            val ignore = removed.filter { RomWatcher.inWatched(c, it.target, it.rom) }.map { it.rom }
+            c.copy(games = c.games.filter { it.id !in gone }, ignoredRoms = (c.ignoredRoms + ignore).distinct())
+        }
+        if (removed.isNotEmpty()) {
+            notify(Notice("ライブラリの重複", "同じゲームが重なっていたので ${removed.size} 本を外しました：" + removed.take(3).joinToString("、") { it.title }))
+        }
+        return removed.size
     }
 
     fun addRomFolder(target: String, path: String) {
@@ -202,6 +235,8 @@ class AppController(
                 }
                 // 調べ終えたら、データベースを手放す（常駐しているあいだ持ち続けない）
                 metadata.releaseIndexes()
+                // 型番が分かって、同じゲームが重なっていたら 1 つにする
+                dedupeLibrary()
             }
         } finally {
             _infoBusy.update { it - targets.toSet() }

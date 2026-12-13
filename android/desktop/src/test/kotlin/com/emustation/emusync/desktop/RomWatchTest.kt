@@ -21,7 +21,8 @@ class RomWatchTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private var now = 1_800_000_000_000L
+    // 今の時刻から（アプリの見張りは本物の時計を使うので、ROM の更新日時を未来にしない）
+    private var now = System.currentTimeMillis()
     private val old = now - 3_600_000
 
     private fun rom(dir: File, name: String, size: Int = 10, mtime: Long = old) = File(dir, name).apply {
@@ -58,6 +59,65 @@ class RomWatchTest {
         // 外したゲームは追加し直さない
         val cfg3 = cfg2.copy(ignoredRoms = listOf(copying.path))
         assertTrue(w.scan(cfg3).isEmpty())
+    }
+
+    /** 同じゲームの重複は 1 つにする：.cue と組の .bin、音楽のトラック、同じ名前で形式だけ違うもの、決まった名前の EBOOT */
+    @Test
+    fun scanner_skipsDuplicates() {
+        val ps2 = tmp.newFolder("PS2dup")
+        File(ps2, "Ace Combat 5 (Japan).cue").writeText("FILE \"Ace Combat 5 (Japan) (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\nFILE \"Ace Combat 5 (Japan) (Track 2).bin\" BINARY\n")
+        rom(ps2, "Ace Combat 5 (Japan) (Track 1).bin")
+        rom(ps2, "Ace Combat 5 (Japan) (Track 2).bin")
+        rom(ps2, "Okami (Japan).iso")
+        rom(ps2, "other/Okami (Japan).chd") // 同じゲームを別の形式でも持っている
+        rom(ps2, "Shin Megami Tensei (Japan) (Disc 1).iso") // ディスクが違うものは別
+        rom(ps2, "Shin Megami Tensei (Japan) (Disc 2).iso")
+        rom(ps2, "Single (Japan).bin") // .cue のない .bin 単体は 1 本
+        val found = com.emustation.emusync.desktop.domain.LibraryScanner.scan(com.emustation.emusync.desktop.domain.Presets.byTarget("ps2")!!, ps2)
+        assertEquals(
+            listOf("Ace Combat 5 (Japan).cue", "Okami (Japan).chd", "Shin Megami Tensei (Japan) (Disc 1).iso", "Shin Megami Tensei (Japan) (Disc 2).iso", "Single (Japan).bin"),
+            found.map { File(it.rom).name }.sorted(),
+        )
+        // PSP の EBOOT.PBP は、フォルダの名前で見分ける（全部 "EBOOT" でも別のゲーム）
+        val psp = tmp.newFolder("PSPgame")
+        rom(psp, "NPJH50465/EBOOT.PBP")
+        rom(psp, "NPJH50999/EBOOT.PBP")
+        assertEquals(2, com.emustation.emusync.desktop.domain.LibraryScanner.scan(com.emustation.emusync.desktop.domain.Presets.byTarget("psp")!!, psp).size)
+    }
+
+    @Test
+    fun watcher_andLibrary_skipAndMergeDuplicates() {
+        val a = tmp.newFolder("A"); val b = tmp.newFolder("B")
+        rom(a, "Okami (Japan).iso")
+        rom(b, "Okami (Japan).chd") // 別の見張っているフォルダに、同じゲーム
+        val store = ConfigStore(File(tmp.root, "config.json"))
+        val app = AppController(store, File(tmp.root, "data"), CoroutineScope(Dispatchers.Default), metadata = offlineMetadata(File(tmp.root, "meta")))
+        app.update { it.copy(romFolders = listOf(RomFolder("ps2", a.path), RomFolder("ps2", b.path))) }
+        runBlocking { app.scanRomFolders() }
+        assertEquals(1, app.config.value.games.size)
+        assertEquals(0, runBlocking { app.scanRomFolders() }) // 次に調べても、もう片方を追加しない
+        // 追加したゲームの情報を調べ終えるまで待つ（調べ終えたときにも重複を 1 つにするので、下と競り合わないように）
+        runBlocking {
+            kotlinx.coroutines.withTimeout(10_000) {
+                while (app.config.value.games.any { it.infoCheckedAt == null } || app.infoBusy.value.isNotEmpty()) kotlinx.coroutines.delay(20)
+            }
+        }
+
+        // 型番が同じゲーム（ファイル名が違う）は、遊んだもの・自分で追加したものを残して 1 つにする
+        app.update { c ->
+            c.copy(games = listOf(
+                Game(id = "mine", title = "ペルソナ3", target = "ps2", rom = "/x/p3.iso", serial = "SLPM-66445", playSeconds = 3600),
+                Game(id = "auto", title = "Persona 3 FES", target = "ps2", rom = File(a, "Persona 3 FES (Japan).iso").path, serial = "SLPM-66445", autoAdded = true),
+                Game(id = "other", title = "Persona 3 FES", target = "ps2", rom = "/y/SLUS-21621.iso", serial = "SLUS-21621"), // 北米版は別
+                Game(id = "psp", title = "同じ型番でも機種が違う", target = "psp", rom = "/z/x.iso", serial = "SLPM-66445"),
+            ))
+        }
+        assertEquals(1, app.dedupeLibrary())
+        assertEquals(setOf("mine", "other", "psp"), app.config.value.games.map { it.id }.toSet())
+        assertTrue(File(a, "Persona 3 FES (Japan).iso").path in app.config.value.ignoredRoms) // 見張っているので追加し直さない
+        // 遊んだもの同士・直したもの同士は、消さない
+        app.update { c -> c.copy(games = c.games + Game(id = "played2", title = "p3", target = "ps2", rom = "/w/p3b.iso", serial = "SLPM-66445", lastPlayedAt = 1L)) }
+        assertEquals(0, app.dedupeLibrary())
     }
 
     @Test

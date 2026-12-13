@@ -634,7 +634,9 @@ fun ScanPanel(app: AppController, presetTarget: String?, onClose: () -> Unit) {
     val checked = remember { mutableStateListOf<String>() }
     var scanning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val known = c.games.map { it.rom }.toSet()
+    // 追加済み：同じファイル、または同じゲームの別のファイル（"X.iso" と "X.chd" など）
+    val knownIds = c.games.filter { it.target == target }.map { LibraryScanner.identity(it.rom) }.toSet()
+    val known = c.games.map { it.rom }.toSet() + found.filter { LibraryScanner.identity(it.rom) in knownIds }.map { it.rom }
     PanelScaffold("フォルダからゲームを探す", onClose) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Presets.all.forEach { p -> FilterChip(target == p.target, { target = p.target; found.clear() }, { Text(p.machine) }, modifier = Modifier.focusRing(RoundedCornerShape(8.dp))) }

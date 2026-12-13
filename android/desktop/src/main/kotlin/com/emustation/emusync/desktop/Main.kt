@@ -87,6 +87,8 @@ fun main(args: Array<String>) {
     app.startPeriodic()
     // 見張る ROM のフォルダに増えたゲームを、自動でライブラリに追加する
     app.startRomWatch()
+    // 前の版で重なって入ったゲームを 1 つにする
+    app.dedupeLibrary()
     // まだ情報とカバーを調べていないゲーム（この機能より前に追加したものなど）を調べる
     app.fetchInfo()
     // トレイ（Linux はデスクトップによっては使えない。GNOME は AppIndicator の拡張機能が要る）。使えないときは、閉じたら終わる

@@ -24,6 +24,9 @@ class RomWatcher(
     /** 新しく見つかった、追加してよいゲーム */
     fun scan(config: AppConfig): List<Pair<RomFolder, LibraryScanner.Found>> {
         val known = (config.games.map { it.rom } + config.ignoredRoms).map(::key).toSet()
+        // 同じゲームの別のファイル（"X.iso" と "X.chd"、別のフォルダの同じゲームなど）も、追加済みとして扱う
+        val knownGames = (config.games.map { it.target to it.rom } + config.ignoredRoms.map { null to it })
+            .map { (t, r) -> t to LibraryScanner.identity(r) }.toSet()
         val out = mutableListOf<Pair<RomFolder, LibraryScanner.Found>>()
         val stillSeen = HashSet<String>()
         for (folder in config.romFolders) {
@@ -32,7 +35,9 @@ class RomWatcher(
             if (!dir.isDirectory) continue
             for (found in LibraryScanner.scan(preset, dir)) {
                 val k = key(found.rom)
-                if (k in known || out.any { key(it.second.rom) == k }) continue
+                val id = LibraryScanner.identity(found.rom)
+                if (k in known || (folder.target to id) in knownGames || (null to id) in knownGames) continue
+                if (out.any { it.first.target == folder.target && LibraryScanner.identity(it.second.rom) == id }) continue
                 val f = File(found.rom)
                 if (!f.isFile) { // Vita のタイトル ID（インストール済みのフォルダ）
                     out += folder to found
